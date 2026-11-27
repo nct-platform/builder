@@ -1585,6 +1585,10 @@ try {
   only as `//# script: <name>` comments, with no `sourceURL`, so stack traces show one anonymous VM frame.
 * **No ES-module syntax in author code.** The body is a `Function`, so static `import`/`export` are syntax errors;
   dynamic `import(url)` works.
+* **A «PDF» / «Print» button prints a TEMPLATE, never the component.** `window.print()` puts the screen on paper —
+  navigation, buttons, the skin's colours, cut tables. Render the project's PDF template in the browser (a pinned pdfme 5
+  bundle by dynamic `import()` and two fonts, all served by the project — never a CDN `+esm`) and print it from a hidden frame: [15 Part 6](15-pdf-and-mail.md#part-6-a-persons-pdf--print-button--the-template-rendered-in-the-browser-the-print-dialog-at-once)
+  has the whole kit, domain-neutral, to put into the project's shared component library.
 * **Script ↔ lib is by NAME**, and the linkage is fragile: if a script declares **no** libs, the runtime loads
   **all** declared libs; but as soon as *one* script declares any, libs nobody declared are **never loaded**.
   Renaming a lib does not update the `libNames` referencing it —

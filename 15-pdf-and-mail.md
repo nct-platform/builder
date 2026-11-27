@@ -10,6 +10,11 @@ The platform can **generate PDFs from templates** and **send emails from HTML te
 - a receipt/invoice/certificate as PDF built from CRUD data;
 - "generate a PDF from a template → attach it to an email → send it to a recipient" in a single call.
 
+> ⛔ **A «PDF» / «Print» button a person presses is [Part 6](#part-6-a-persons-pdf--print-button--the-template-rendered-in-the-browser-the-print-dialog-at-once):**
+> the same template rendered in the browser and printed at once. Never `window.print()` of the screen, never
+> `service.report.pdf.download` — a rule gets no PDF bytes back, and `download` reaches the person seconds later as
+> a file to find. Part 4 is for what has no person waiting: e-mail attachments, pushes, scheduled documents.
+
 The subsystem consists of **three layers**:
 
 | Layer | Plugin / object | Where stored | Reconstructible from export? |
@@ -678,6 +683,10 @@ service.report.pdf.email.invoiceIssued(
 
 ## 4.4 `service.report.pdf.download(fileName, pdfs)` — download in the browser
 
+> ⛔ **Not for a person's «PDF» / «Print» button** — that is [Part 6](#part-6-a-persons-pdf--print-button--the-template-rendered-in-the-browser-the-print-dialog-at-once).
+> `download` gives no feedback for up to 20 s and ends in a save dialog, not a print; keep it for the rare case where a
+> file must land in the person's downloads without them waiting at the button.
+
 Asynchronously renders+merges the PDF and puts it into the per-user inbox of the file storage; a UI timer (every 20 s) picks it up and triggers a save dialog, under the file's real name (any language). Signature: `void download(String fileName, List<PdfReferenceDto> pdfs)` — nothing is returned. The language of the document is each reference's own (`get.<alias>(fileName, params, lang)`); `download` itself has no language argument. Requires a user context (`userId`) — works from a rule launched by a user.
 
 ```groovy
@@ -786,6 +795,325 @@ The Groovy flow above is just a rule body. Its script text is stored at `rep-obj
 2. **Workflow user/service-task rule** — an `EXECUTION_RULE` attached to a BPMN user-task or service-task; runs when the process reaches that step, with the process/task context bound. See [07-workflows-and-tasks.md](07-workflows-and-tasks.md).
 3. **Scheduler** — a cron schedule (`admin.schedulers.plugin`) that on cron checks a predicate and runs the rule. See [12-queries-sources-schedulers-and-rest.md#3-schedulers](12-queries-sources-schedulers-and-rest.md). **Headless**: the scheduler passes its `serviceUserId` as the executor `userId`; if `serviceUserId` is blank there is **no user context**, so `service.report.pdf.download` is silently skipped (gotcha 10). Use `get` + `email`/`push` from a scheduler (those need no userId); `download` only works from a user-launched rule (path 1/2) or a scheduler with a `serviceUserId` set.
 
+# Part 6. A person's «PDF» / «Print» button — the template rendered in the browser, the print dialog at once
+
+> ⛔ **This is THE way to build a «PDF», «Print», «Export PDF» or «Download as PDF» button that a person presses on a page.**
+> Not `window.print()` of the screen, and not `service.report.pdf.download`. Reach for Part 4 only for what has no person
+> waiting at a button: an e-mail attachment (`email`), a push with the file (`push`), a document made by a schedule.
+
+**Why neither of the obvious answers works.**
+
+| What was tried | What the person gets |
+|---|---|
+| `window.print()` of the page | the screen on paper: navigation, buttons, theme colours (a dark skin prints dark), tables cut at the page edge, no letterhead, no page numbers, nothing in the language of the document — a screenshot, not a document |
+| `service.report.pdf.download(fileName, refs)` | nothing visible for 0–20 s (the file is rendered asynchronously into the per-user inbox and a UI timer offers a save dialog later), then a file to find and open before it can be printed; a hung PDF service holds that user's whole session, because one session's requests run one after another |
+| a rule that returns the PDF bytes | impossible: `service.report.pdf.get` returns a **reference**, and `download` / `email` / `push` consume it — no `service.report.pdf.*` call hands a rule the rendered bytes |
+
+**The answer.** The platform's own PDF templates are **pdfme** documents (§1.3), and pdfme runs in the browser. So
+the page renders the **same template** the platform stores (`rep-objects.pdfTemplates[]`) with the same engine,
+turns it into a Blob and prints it from a hidden frame — the print dialog opens a second or two after the press,
+with a real document in it: letterhead, page numbers, the session's language, tables that break onto pages.
+The template stays the one source: the platform renders it for the e-mail, the browser for the print, and both
+print the same thing.
+
+## 6.1 The shape
+
+```
+«PDF» pressed
+  ├─ (A) the page already holds the data  → the page builds the values itself
+  └─ (B) the data needs the server       → an EXECUTION rule builds them and RETURNS them: { pdf: { alias, pages, fileName } }
+                     │
+                     ▼
+  template JSON by alias + the session's language   (a rule that serves the templates — §6.3 — cached for the page's life)
+  pdfme generate(template, inputs, fonts)            (the engine and two fonts, loaded on the first press — §6.2)
+  Blob → hidden <iframe> → contentWindow.print()     (no PDF viewer in this browser → the same Blob in a new tab — §6.5)
+```
+
+- **The values are the `params` map you would pass to `service.report.pdf.get.<alias>`** — keyed by field `name`,
+  `multiVariableText` as a nested map, `table` as rows — and the browser maps them exactly as the platform does (§6.4).
+  So one Groovy closure can build a document for BOTH consumers: `pages` for the browser, and
+  `pages.collect { service.report.pdf.get."${alias}"(fileName, it, lang) }` for an e-mail. Write that closure once
+  and let the print action and the e-mail action share it; two builders drift.
+- **One value map per page** (`pages`), when the rule already cuts long content into pages by a row capacity —
+  keep that: the browser then prints exactly the pages the platform would. Or **one map** with a dynamic table that
+  pdfme breaks onto pages itself (§6.6) — then the letterhead and the page numbers go into `basePdf.staticSchema`.
+- **The rule still checks who may print**, logs the export, and refuses what it must — it simply returns the values
+  instead of calling `download`. A refusal comes back as a refusal; the browser shows it and prints nothing.
+- **Per-language templates** (`<alias><Lang>`, labels baked in) are picked by the session's language; a template that
+  takes its labels from the values needs no suffix.
+
+## 6.2 The engine and the fonts — both served by the project, both pinned
+
+- **pdfme 5, ONE exact version of every package.** The platform's templates are pdfme 5 documents (`schemas` is a list
+  of pages, each a list of fields); pdfme 4 rejects them: `schemas.0 Expected object, received array`.
+  ⛔ **Never load pdfme from a CDN `+esm` URL.** pdfme's packages name each other as `"latest"`, so
+  `…/@pdfme/generator@5.4.6/+esm` imports `@pdfme/common`, `@pdfme/schemas` and `@pdfme/pdf-lib` **at their newest
+  version** (observed: 6.2.8 under a 5.4.6 generator), and the version you pinned is not the one that runs. The mix
+  lays out differently from the platform: fields placed in the page's top margin were pushed down onto the content,
+  and a footer in the bottom margin moved to a page of its own — every document one page longer. And it changes
+  again with the next pdfme release, with nothing in the project changed.
+  **Bundle the set yourself and serve it from the project:** a `package.json` with exact versions (and `overrides`
+  for the inner `@pdfme/*` packages), an entry that re-exports `generate` and the field plugins your templates use
+  (`text`, `multiVariableText`, `image`, `line`, `rectangle`, `ellipse`, `table`, the barcodes if used), one
+  `esbuild --bundle --format=esm --minify --platform=browser` into ONE file (~1.3 MB for 5.4.6: pdf-lib, fontkit,
+  common), committed beside the generator, and served as a **static page** ([34](34-static-pages.md)) with
+  `Content-Type: text/javascript`. The page imports it by a URL relative to itself
+  (`import(new URL('<alias>.js', location.href).href)`) — same origin, no third party at print time.
+  Render one template with the bundle in Node before shipping (`import()` works there too) and compare with the
+  platform's own PDF of the same values: same page count, the letterhead where it was designed.
+- **Fonts: measure like the platform, or the pages differ.** The platform's renderer draws a field in its face
+  (`""` = Roboto, `Noto Sans`, `Noto Serif`, their Bold / Italic) and every character that face lacks with the first
+  font of its set that has it (§1.3). pdfme in the browser draws a field with ONE font — the field's `fontName`, else
+  the one marked `fallback` — with no per-character fallback. Two consequences:
+  1. a character the loaded font lacks prints as an empty box;
+  2. **a font with other widths wraps text elsewhere** — and when the rule cuts the rows into pages by a row
+     capacity, a cell that wraps in the browser but not on the server grows the table, and a document the platform
+     prints on one page spills onto two. (DejaVu Sans, the usual "covers every script" font, is ~12 % wider than
+     Roboto.)
+  So build, at build time, **one file per face the templates use, merged in the platform's order**: the template's
+  face (Roboto Regular for `""`, Noto Sans Bold for `Noto Sans Bold`, …) + the Noto face of each script the documents
+  print (`Noto Sans Armenian`, `Noto Sans Georgian`, `Noto Sans Hebrew`, …) + a symbol font for the signs neither
+  has (DejaVu Sans: ✓ ✗ ↦ …). With fontTools: subset each source to the code points the earlier ones lack
+  (`hinting = False`, keep the `kern` feature, drop `MATH`, `BASE`, `JSTF` — the merger cannot join them), scale it to
+  the first font's units per em (`fontTools.ttLib.scaleUpem.scale_upem`), then `fontTools.merge.Merger().merge(…)`
+  (~200 KB a face for Latin + Cyrillic + one script + symbols). Commit the merged files, serve them as static pages
+  (`font/ttf`), and map the template's face names onto them (a bold name → the bold file, the rest → the regular).
+  Roboto is Apache 2.0, Noto and DejaVu are free to redistribute — keep their licence note beside the files.
+- **Load on the first press, not with the page.** Keep the promise on `window` so every component of the page shares
+  one load, and drop it when it fails so the next press tries again.
+
+## 6.3 Getting the template to the browser
+
+The browser needs the template JSON. **Never retype it into the page** — generate it from the same source that
+writes `rep-objects.pdfTemplates[]` (a template a person authored in the editor is in the export; take it from there).
+
+- **A rule that serves templates (the default when more than one page prints).** One small EXECUTION rule holds
+  every template as a string constant and returns the one asked for by alias: the page fetches it on the first press
+  and keeps it. Its access is everyone who may print anything; a template holds labels and a logo, no data.
+  ⚠️ A Groovy string literal is one JVM constant: **at most 65 535 bytes** (modified UTF-8 — a non-Latin letter
+  takes 2–3), so one literal per template and language, never one blob of all of them. A logo repeated in every
+  template is kept ONCE in the rule and put back by a placeholder (`template.replace('<logo-placeholder>', LOGO)`).
+  Escape the JSON for a single-quoted Groovy string: `\` → `\\`, `'` → `\'`.
+- **Embedded at build time** into the one component that prints it — acceptable for a single page; it costs every
+  load of that page the template's size (5–15 KB plus the logo per language).
+
+## 6.4 The values → pdfme inputs, the way the platform maps `params`
+
+Mirror §4.9 exactly, or the same values print differently on the two sides:
+
+| Field type | the value the page / rule gives | what pdfme gets |
+|---|---|---|
+| `text` (and the plain types) | a string | the string |
+| `multiVariableText` | a map of the field's variables | `JSON.stringify(map)` — an empty variable as `' '` (§6.6 rule 5: one empty variable drops the whole field) |
+| `table` | a list of rows — positional lists (padded to the head) or maps keyed by the head (exact key, then whitespace/case-insensitive) — or a JSON string | `JSON.stringify` of a 2-D string array |
+| any | `null`, `''` or the key missing | the field's template `content` (the platform's backfill — so a field meant to print empty gets `' '`, never `''`) |
+| `readOnly` fields | — | not inputs: their text is baked into the template |
+
+Every plain value of the map also becomes an input of its own name, so a read-only text of `basePdf.staticSchema` can
+read it as `{name}` (§6.6).
+
+## 6.5 Printing at once
+
+- `generate(...)` → `new Blob([bytes], {type: 'application/pdf'})` → an object URL → a hidden `<iframe>`
+  (0 × 0, `visibility: hidden`) whose `title` is the file name → on `load`, ~250 ms later,
+  `frame.contentWindow.focus(); frame.contentWindow.print()`. Remove the frame and revoke the URL a few minutes
+  later, never at once — the dialog is still reading it.
+- **A browser without a built-in PDF viewer never loads a PDF frame** — it downloads the file instead (headless
+  Chromium, some locked-down or mobile browsers). If `load` has not fired within ~5 s, open the same object URL in a
+  new tab; the person prints from there. Guard the two paths with one flag so a slow `load` and the timer never both fire.
+- **The button says what is happening**: disabled, with «Preparing the PDF…» as its text until the dialog opens.
+- **A render failure falls back to the page's own print** (`window.print()`) with a message saying so — the person
+  still gets something on paper. A rule's refusal is NOT a render failure: show it, print nothing.
+- Log the export on the server (the rule that built the values, or a one-line logging rule called before the print
+  for a page-built document) — the print dialog itself tells the page nothing.
+
+## 6.6 Laying out a template for pdfme 5 (the rules that move fields)
+
+These bite only once content grows or shrinks, so they slip past a template that was looked at with sample data.
+pdfme 5 lays out EVERY template on a blank `basePdf`, table or not. Its algorithm (5.4.6, `getDynamicTemplate`):
+
+- **Rule A — what lies below a table's declared box moves by the difference.** A table's height becomes the height of
+  its real rows; every field whose `position.y` is **at or below the table's declared bottom** (`y + height`) moves by
+  `real − declared` — **down when it grows, up when it shrinks**. A field that overlaps the declared box is not moved
+  (and a grown table is drawn over it).
+- **Rule B — a field whose bottom passes the bottom padding goes to the next page.** Any field with
+  `y + height > page height − padding bottom` is moved to a new page — a footer drawn in the bottom margin becomes a
+  page of its own even when nothing grew.
+- In a newer `@pdfme/common` (6.x) a field above the top padding is also pushed down into it — see rule 0.
+
+So decide, per template, which of two layouts it is:
+
+| | **Fixed layout** — the rule cuts the rows into pages by a capacity (one value map per page) | **Flow layout** — one value map; the table grows and pdfme breaks it onto pages |
+|---|---|---|
+| `basePdf.padding` | `[0, 0, 0, 0]` — nothing ever reaches the bottom padding (rule B), the page never overflows (the rule's capacity sees to it) | the margins of every page, e.g. `[30, 12, 18, 12]` — continuation pages start below the letterhead |
+| the table's declared box | from its `y` **down below the footer** (e.g. to 290 on A4): the totals, the notes and the footer overlap it, so they stay where they are drawn whatever the number of rows (rule A) | the height of ONE row; everything after the table lies below that box and follows the table down |
+| letterhead, footer, page number | ordinary fields at their place (`page: "1 / 3"` comes from the values) | `basePdf.staticSchema` — drawn unmoved on every page; read-only text there reads `{currentPage}`, `{totalPages}` and any `{name}` of the page's values |
+| use it for | invoices, receipts, a card with a long history the server pages | a card or a report built by the page, whose rows the page does not count |
+
+0. **Run the version the platform runs, and keep it.** The layout changed between pdfme majors (rule B's sibling above
+   the top padding); §6.2's pinned bundle is what keeps the browser agreeing with the platform. Render each template
+   with the bundle and the platform's real values — a full page, a page with ONE row, the first row of a second page.
+1. **Fixed blocks and a growing table go on DIFFERENT template pages.** `schemas` may hold more than one page layout,
+   and every value map renders all of them in turn (each laid out on its own). A dashboard-like document —
+   tiles and lists of a fixed size, plus a table of every row — puts the fixed part on `schemas[0]` and the table (with
+   what follows it) on `schemas[1]`, where it grows and breaks onto as many pages as it needs. On ONE page the grown
+   table pushes the blocks below it down until rule B sends a block's text to the next page without its label.
+   (The browser's mapping must read the fields of EVERY template page, not only `schemas[0]`.)
+2. **pdfme 5 does not repeat the table head on a continuation page** (a split part has `showHead` turned off). When a
+   repeated head matters, use the fixed layout — every page its own table.
+3. **A server-side page capacity counts rows, so wrap long text into rows first**: cut a long cell into lines of a fixed
+   number of characters (break at spaces, hard-cut a word longer than the line), one table row per line, the other
+   cells empty on the continuation rows. Use the same width in the browser and in Groovy, or the two disagree on the page count.
+4. **A text field is a fixed box** — pdfme does not grow it; more lines than its height overflow onto whatever is below.
+   Cap a list printed into a text box (show N and «… +M»).
+5. **A `multiVariableText` with ANY empty variable is not drawn at all** (pdfme's `validateVariables`: an empty variable
+   of a non-required field drops the whole field) — a buyer whose address is empty loses the whole buyer block, on
+   the platform's render as in the browser. Give every variable a value: `' '` where nothing should print, `'—'` where
+   a reader should see that it is empty. Do it where the values are built (the Groovy builder, so the e-mail is right
+   too), and let the browser's mapping (§6.4) do the same as a safety net.
+
+## 6.7 The code (domain-neutral — copy it into the project's shared component library)
+
+```js
+// --- PDF print kit -------------------------------------------------------------------------------------------
+// the engine (one pinned bundle, §6.2) and the faces (merged to measure like the platform) are the project's static pages
+var ENGINE = '<engine>.js', FONTS = { Regular: '<face>-regular.ttf', Bold: '<face>-bold.ttf' };
+var TEMPLATE_RULE = '<identifier of the rule that serves templates>';   // §6.3
+
+function pdfEngine() {   // one load per page, shared by every component; dropped on failure so the next press retries
+  if (!window.__pdfEngine) {
+    var at = function (u) { return new URL(u, window.location.href).href; };   // relative to the page (34 §4)
+    var buf = function (u) { return fetch(at(u), { credentials: 'same-origin' }).then(function (r) { if (!r.ok) { throw new Error(u + ' ' + r.status); } return r.arrayBuffer(); }); };
+    window.__pdfEngine = Promise.all([import(at(ENGINE)), buf(FONTS.Regular), buf(FONTS.Bold)])
+      .then(function (x) { var m = x[0]; return { generate: m.generate,
+        font: { Regular: { data: x[1], fallback: true }, Bold: { data: x[2] } },
+        plugins: { text: m.text, multiVariableText: m.multiVariableText, image: m.image, line: m.line,
+                   rectangle: m.rectangle, ellipse: m.ellipse, table: m.table } }; });
+    window.__pdfEngine.catch(function () { window.__pdfEngine = null; });
+  }
+  return window.__pdfEngine;
+}
+function pdfTemplate(ctx, alias) {   // by alias (with the language suffix if the templates are per language), cached
+  var box = window.__pdfTemplates || (window.__pdfTemplates = {});
+  if (!box[alias]) {
+    box[alias] = Promise.resolve(ctx.callRule(TEMPLATE_RULE, { alias: alias }))
+      .then(function (r) { if (!r || r.ok === false) { throw new Error((r && r.message) || 'no template ' + alias); }
+                           return typeof r.template === 'string' ? JSON.parse(r.template) : r.template; });
+    box[alias].catch(function () { delete box[alias]; });
+  }
+  return box[alias];
+}
+function pdfText(v) { return String(v == null ? '' : v); }   // the merged faces carry every sign the documents print (§6.2)
+function pdfInputs(fields, page) {   // §6.4 — the platform's mapping of params
+  var o = {}, norm = function (x) { return String(x).replace(/\s+/g, '').toLowerCase(); };
+  Object.keys(page).forEach(function (k) { var v = page[k]; if (v != null && typeof v !== 'object') { o[k] = pdfText(v); } });
+  fields.forEach(function (f) {
+    if (f.readOnly) { return; }
+    var v = page[f.name];
+    if (v == null || v === '') { o[f.name] = f.content || ''; return; }
+    if (f.type === 'table') {
+      var head = f.head || [], rows = typeof v === 'string' ? JSON.parse(v) : v;
+      o[f.name] = JSON.stringify(rows.map(function (r) {
+        if (Array.isArray(r)) { var a = r.map(pdfText); while (a.length < head.length) { a.push(''); } return a; }
+        var keys = Object.keys(r);
+        return head.map(function (h) { var k = keys.indexOf(h) >= 0 ? h : keys.filter(function (x) { return norm(x) === norm(h); })[0];
+                                       return k == null ? '' : pdfText(r[k]); });
+      }));
+    } else if (f.type === 'multiVariableText' && typeof v === 'object') {
+      var m = {}; Object.keys(v).forEach(function (k) { var x = pdfText(v[k]); m[k] = x.trim() ? x : ' '; }); o[f.name] = JSON.stringify(m);   // §6.6 rule 5
+    } else { o[f.name] = typeof v === 'object' ? JSON.stringify(v) : pdfText(v); }
+  });
+  return o;
+}
+async function pdfPrint(ctx, tpl, pages, fileName) {   // tpl: a template object or its alias; pages: one value map per page
+  var got = await Promise.all([pdfEngine(), typeof tpl === 'string' ? pdfTemplate(ctx, tpl) : tpl]);
+  var e = got[0], t = JSON.parse(JSON.stringify(got[1])), fixed = (t.basePdf && t.basePdf.staticSchema) || [];
+  var fields = [].concat.apply([], t.schemas);   // the fields of EVERY template page (§6.6 rule 1)
+  var fm = function (n) { return /bold/i.test(n || '') ? 'Bold' : 'Regular'; };   // the template's font names → the fonts loaded
+  t.schemas.forEach(function (pg) { pg.concat(fixed).forEach(function (f) {
+    if ('fontName' in f) { f.fontName = fm(f.fontName); }
+    if (f.headStyles) { f.headStyles.fontName = fm(f.headStyles.fontName); }
+    if (f.bodyStyles) { f.bodyStyles.fontName = fm(f.bodyStyles.fontName); } }); });
+  var bytes = await e.generate({ template: t, inputs: pages.map(function (p) { return pdfInputs(fields, p); }),
+                                 options: { font: e.font }, plugins: e.plugins });
+  var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), fr = document.createElement('iframe');
+  fr.title = fileName || 'document.pdf';
+  fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  var shown = false, tab = function () { if (!shown) { shown = true; window.open(url, '_blank'); } };   // §6.5: no PDF viewer
+  fr.onload = function () { if (shown) { return; } shown = true;
+    setTimeout(function () { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (x) { shown = false; tab(); } }, 250); };
+  setTimeout(tab, 5000);
+  fr.src = url; document.body.appendChild(fr);
+  setTimeout(function () { fr.remove(); URL.revokeObjectURL(url); }, 180000);
+}
+// the button: spec() gives { alias | template, pages, fileName } — built by the page, or a rule's answer `.pdf`
+async function pdfRun(ctx, btn, spec, fallback) {
+  var was = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing the PDF…';   // localize it
+  try {
+    var p; try { p = await spec(); } catch (x) { ctx.toast.error(String(x.message || x)); return; }   // a refusal: no fallback
+    if (!p) { return; }
+    try { await pdfPrint(ctx, p.template || p.alias, p.pages, p.fileName); }
+    catch (x) { console.error('pdf', x); ctx.toast.warning('The PDF could not be made — printing the page'); if (fallback) { fallback(); } }
+  } finally { btn.disabled = false; btn.textContent = was; }
+}
+// usage — (B) the server builds the values:
+//   pdfRun(ctx, btn, () => ctx.callRule(RULE, { action: 'pdf', id }).then(r => r.pdf), () => window.print());
+// usage — (A) the page builds them:
+//   pdfRun(ctx, btn, () => ({ alias: 'docCard', pages: [{ docNo: '…', rows: [[…]] }], fileName: 'Card 42.pdf' }), () => window.print());
+```
+
+And the Groovy side of (B) — the same values the e-mail uses:
+
+```groovy
+// ONE builder: a document = [alias, lang, fileName, pages] — every page a params map of the template
+def docOf = { String id, String lang -> /* read the data, cut the rows into pages … */ [alias: 'docCard', lang: lang, fileName: "Card ${id}.pdf", pages: pages] }
+// a person's «PDF»: return the pages — the browser renders and prints them
+if (action == 'pdf') { def d = docOf(id, lang); /* access check, audit */ return [ok: true, pdf: [alias: d.alias, fileName: d.fileName, pages: d.pages]] }
+// the e-mail: the platform renders the same pages
+def d = docOf(id, lang)
+service.report.pdf.email.mailCard(recipients, placeholders, d.pages.collect { service.report.pdf.get."${d.alias}"(d.fileName, it, d.lang) })
+```
+
+## 6.8 Testing a print button
+
+A test of a print button checks the DOCUMENT, not that a dialog appeared. With Playwright, before the press:
+
+```js
+() => { window.__pdf = { blobs: [], frames: [], prints: 0, tabs: [] };
+  window.open = u => { window.__pdf.tabs.push(String(u)); return null; };                   // the no-viewer path (§6.5)
+  const cu = URL.createObjectURL; URL.createObjectURL = function (b) { const u = cu.apply(this, arguments);
+    if (b && b.type === 'application/pdf') { window.__pdf.blobs.push(b); } return u; };
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.tagName !== 'IFRAME') { return; }
+    window.__pdf.frames.push(n.title);
+    n.addEventListener('load', () => { n.contentWindow.print = () => { window.__pdf.prints += 1; }; }); })))
+    .observe(document.body, { childList: true }); }
+```
+
+Then press, wait for the Blob, read its bytes in the page (`await blob.arrayBuffer()` → base64 → the test), and
+assert: it starts with `%PDF-`; the frame's title is the expected file name; it went to print (`prints == 1`, or
+— in headless Chromium, which has no PDF viewer — exactly one tab with a `blob:` URL); and its TEXT (pypdf
+`extract_text()`) holds the document's own values: the title, the number, every row the screen shows, the
+language of the session, `1 / N`; and never what the person may not see. Compare text without whitespace —
+the layout breaks lines and words where it wraps. The page count is `len(reader.pages)`. Keep the file under the
+run's results for a person to look at; the eye-check of the layout is still a person's. Where the rule cuts
+rows into pages, assert the page count the rule's capacity gives (`ceil(rows / capacity)`) — it is the test that
+catches a wider font (§6.2) or a drifted engine version (§6.6 rule 0).
+
+## 6.9 Done when
+
+- [ ] no «PDF» / «Print» button calls `window.print()` of the page or `service.report.pdf.download` — `grep` the components and the rules
+- [ ] every printed document is a template in `rep-objects.pdfTemplates[]`, and the browser gets that same JSON (generated, never retyped)
+- [ ] a document both printed and e-mailed is built by ONE closure (pages for the browser, references for the e-mail)
+- [ ] the engine is ONE pinned bundle served by the project (no `cdn…/@pdfme/…/+esm`), the fonts are the project's own static pages
+- [ ] the fonts measure like the platform's (the template's face + the script's Noto face + symbols, merged) and cover every
+      character the documents print, in every language of the project (render one with real data in each)
+- [ ] a page filled to the rule's row capacity prints on ONE page in the browser, as on the platform; a page with ONE row
+      keeps its totals and footer where a full page has them (fixed layout: padding 0, the table's box down below the footer)
+- [ ] no `multiVariableText` variable is ever empty (a data row with an empty address, a missing name — render one)
+- [ ] a growing document was rendered with enough rows for 2+ pages: nothing overlaps, the letterhead and `N / M` are on every page
+- [ ] the rule that builds the values checks access and logs the export; its refusal reaches the person as a refusal
+- [ ] the print path and the no-viewer tab path both work (a headed browser and headless Chromium)
+
 ---
 
 ## Gotchas
@@ -817,6 +1145,13 @@ The Groovy flow above is just a rule body. Its script text is stored at `rep-obj
 13. **Per-user push Alert/Warning/Error/Reminder have no download chip — the URL goes into the message body.** `service.report.pdf.push.sendAlert/sendWarning/sendError/sendReminder` (the per-user, non-`ToRole*` variants) render+store the PDF but then **append the download URL into the message text** because those push types lack a downloadable slot. **Only the `sendText` family** — per-user `sendText`, `sendTextToRole`, `sendTextToRoleGroup` — carries a proper downloadable payload. The Alert/Warning/Error/Reminder **role and role-group** variants also append the URL into the message body, exactly like their per-user counterparts.
 
 14. **Mail `{{placeholder}}` allows only `[A-Za-z0-9_]`.** Both placeholder matchers (send and seeding) use `\{\{(\w+)}}`: no dots, hyphens, or spaces inside the braces. `{{first.name}}` / `{{first-name}}` are never substituted and stay literal in the email.
+
+15. **A person's «PDF» button is not `download` and not `window.print()`.** Render the template in the browser and print
+    from a hidden frame ([Part 6](#part-6-a-persons-pdf--print-button--the-template-rendered-in-the-browser-the-print-dialog-at-once)).
+    Lay the template out for pdfme 5's rules (§6.6: padding 0 and a table box down below the footer for a document
+    the rule pages; `staticSchema` for one that flows). Two things make the browser's copy differ from the platform's: pdfme from a CDN `+esm` URL (its packages pull each
+    other at `latest` — bundle one pinned set and serve it yourself), and fonts with other widths (merge the template's
+    face with the script's Noto face so lines and pages break where the platform breaks them) — §6.2.
 
 > ℹ️ **Localization.** The PDF engine does **not** localize values — it fills placeholders with whatever strings the rule passes. Localized text in a PDF (or email) comes only from the producing page/model choosing the locale-appropriate value before calling `get`/`email`. See [localization](20-localization.md).
 
