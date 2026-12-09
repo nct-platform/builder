@@ -2201,7 +2201,7 @@ instead, that is a **drill**, not a cross-filter — §5.3.
 
 **7 — reachability.** The dashboard needs a left-nav quick link, and so does the page it drills to:
 ```
-mrjun.py quicklink add --page "<Entity> Dashboard" --label "<Entity> Dashboard"
+mrjun.py quicklink add --page "<Entity> Dashboard" --label "<Entity> Dashboard" --group "<business section>"
 ```
 ([17](17-left-nav-quick-links.md); when the dashboard is Home, the quick link is still required — the ⚠️ box in
 [21](21-homepage-and-redirect.md) — or a drill-down leaves the user with no way back.)

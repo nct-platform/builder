@@ -62,6 +62,9 @@ in the Export dialog. A full export, unpacked — each entry with the part (the 
   branches.json            ← base layer — content trees of the branches            [Pages, forms and rules]
   branch-metadata.json     ← base layer                                            [Pages, forms and rules]
   site-chrome.json         ← the branches' GLOBAL header actions / footer popups   [Pages, forms and rules]
+  extensions.json          ← the installed extensions: who installed what, and     [Installed extensions]
+                             what each owns (§14)
+  extension-packages/      ← the package of each installed version (.dext)          [Installed extensions]
   rep-objects.json         ← one list per kind of object — ALWAYS; each key only with its part (§6)
   project-db.dump          ← JSON dump of the PRIMARY project DB (nct-jdbc-dump-v1) [Database]
   project-db-<db>.dump     ← dump of each ADDITIONAL distinct CRUD-source DB        [Database]
@@ -88,6 +91,7 @@ folder):
 | `tenant-files/`, `favicon/` | Pages, forms and rules is ticked and the project has such files ([§8](#8-favicon-and-tenant-files)) |
 | `site-chrome.json` | Pages, forms and rules is ticked — always then, `{"items": []}` when no branch has a global item. Beside `branches.json` WITHOUT it (an older archive, one put together by hand), the import leaves the branches with no global header action or footer popup ([37](37-header-actions-and-footer-popups.md)) |
 | `template-files/` | Mail and PDF templates is ticked and the templates show images ([§13](#13-template-files--the-images-the-templates-show)) |
+| `extensions.json`, `extension-packages/` | Installed extensions is ticked and the project has at least one installed extension ([§14](#14-extensionsjson--installed-extensions)) |
 | `dynamic-cruds.json` | Business logic is ticked, the project has a dynamic CRUD or an enumeration, and its business logic could be read WHOLE (a file missing some CRUDs would delete them on import, so it carries none instead); absent too when `bl` is not deployed — a static project never has it ([§7](#7-dynamic-crudsjson--dynamic-only)) |
 | `integrations.json` | Integration services is ticked and the project has at least one integration (their data-source bindings travel in `project-db-meta.json` either way) ([§9](#9-integrationsjson--the-projects-integrations-and-the-data-sources-they-provide)) |
 | `project-db.dump` (+ `project-db-<db>.dump`) | Database is ticked and at least one project database could be dumped |
@@ -121,7 +125,9 @@ left out, and why.
   failed and data is missing.
 
 **What an export nobody chose carries.** A project created from a template, a version-tag snapshot and an
-environment copy export **everything except Processes, Process audit log and Data change history** — none of them is a
+environment copy export **everything except Processes, Process audit log and Data change history** — the installed
+extensions included (a template carries a paid market extension by reference; a tag and an environment carry it
+whole, [§14](#14-extensionsjson--installed-extensions)) — none of them is a
 copy of a running project, and a template would hand one project's cases and change history to every project created
 from it. Their import takes every part the file carries except those three, restores the database **additively**
 (it never empties a schema), and never recreates an integration or rebuilds a table.
@@ -173,7 +179,8 @@ log prints the DB **id** (freshly assigned; `id=null` on export), not the `ident
    schedulers, the workflows — then **`rep-objects.json`**, once every part has put its keys there; then
    `workflow-history.json`, `processes.json` (+ `process-audit-logs.json`); `integrations.json`;
    `project-db.dump` (+ `project-db-<db>.dump`, or the legacy `rimm-data.json`) and `project-db-meta.json`;
-   `data-audit-logs.json`; `dynamic-cruds.json`.
+   `data-audit-logs.json`; `dynamic-cruds.json`; LAST `extensions.json` + `extension-packages/` — and at that moment a
+   paid market extension's own objects are cut out of every entry written before it (§14).
 
 ### Which parts a file carries
 
@@ -185,6 +192,7 @@ does carry. The evidence, part by part (`mrjun.py inspect` prints the same readi
 | Part | Carried when the file has |
 |---|---|
 | Pages, forms and rules | `branches.json` |
+| Installed extensions | `extensions.json` (readable as JSON) |
 | Mail and PDF templates | a `mailTemplates` **or** a `pdfTemplates` list in `rep-objects.json` |
 | Roles and access | a `roleGroups` list |
 | Public API endpoints | an `apiExposures` list — `null` reads exactly as absent; `[]` IS carried (and deletes every endpoint) |
@@ -199,7 +207,8 @@ does carry. The evidence, part by part (`mrjun.py inspect` prints the same readi
 | Data change history | `data-audit-logs.json` |
 | Business logic | `dynamic-cruds.json` |
 
-A part is offered only together with the parts it needs (Version history and Deployment need Workflows; Processes
+A part is offered only together with the parts it needs (Installed extensions needs Pages, forms and rules; Version
+history and Deployment need Workflows; Processes
 need Version history **and** Deployment; Process audit log needs Processes; Data change history needs Database): a
 file with `processes.json` but no `workflow-history.json` carries processes nobody can tick, and their switch says so —
 *"Needs version history, not in this file"*. An entry whose JSON cannot be read is evidence of nothing: the part it
@@ -999,6 +1008,47 @@ that path holds (a project made from a template still shows the template project
 that shows an image therefore puts the file here and writes its path as
 `t/<any realm>-<any client>/mail-templates/<path>`; the import fixes the prefix.
 
+### 14. `extensions.json` — installed extensions
+
+Written LAST, when the part Installed extensions is ticked and the project has at least one installed extension (no
+entry = «carries none»). The extensions themselves are [39](39-extensions.md).
+
+```json
+{
+  "format": "nct-extensions-v1",
+  "exportedAt": 1764633600000,
+  "installations": [
+    {
+      "extensionId": "8b1f…",            "carried": "WHOLE",           "source": "MARKET",
+      "name": {"en": "CRM Pipeline"},     "version": "1.2.0",           "packageSha256": "c0ffee…",
+      "paid": false,                      "status": "INSTALLED",        "targetBranch": "master",
+      "objects": [ {"kind": "PAGE", "key": {"type": "UID", "value": "…"}, "branch": "master", "role": "OWNED"} ]
+    },
+    {
+      "extensionId": "4d2a…",            "carried": "REFERENCE",       "source": "MARKET",   "paid": true,
+      "objects": [ {"kind": "ROLE_GROUP", "role": "LINKED"} ],
+      "ownedKeys": [ {"kind": "PAGE", "value": "…"} ]
+    }
+  ],
+  "packages": [ {"sha256": "c0ffee…", "size": 123456, "entry": "extension-packages/c0ffee….dext"} ]
+}
+```
+
+- `carried`: `WHOLE` — the installation and all its objects are in the file, its package under `extension-packages/`;
+  `REFERENCE` — a **paid market extension**: none of its own objects is in the file (the export cuts its pages and
+  plugins, header and footer items, menu entries, its tab on a page, rules, CRUDs, forms, workflows, templates and
+  files out of every other entry), only its rows that are not its own (`CONTRIBUTED`, `LINKED`) and `ownedKeys` — what
+  its reinstall takes back as its own. What is NEVER cut: the database (users' data), role groups and their accesses,
+  data sources.
+- A version tag and an environment carry a paid extension whole (`WHOLE`); a project's file and a template carry it
+  as `REFERENCE`.
+- **Import**: the project's installed extensions are replaced with the file's at the END of the import (after the
+  content and the objects); then the platform checks every installation against what landed. A `REFERENCE` waits and
+  is installed again from this platform's market with the first install's choices; when that cannot be done it stays
+  waiting in Settings → Extensions with the reason. An archive without the entry leaves the project's installed
+  extensions alone.
+- ⛔ Never author or edit this entry by hand.
+
 ---
 
 ## ⛔ The Export and Import dialogs — and why an automated import must SET them
@@ -1013,6 +1063,7 @@ The labels are not translated — they read the same in every interface language
 | Heading | Part (label) | What it carries | Needs |
 |---|---|---|---|
 | Content | `Pages, forms and rules` | the pages with their files, forms, rules, contexts, queries, plugin settings and the project's languages | — |
+| Content | `Installed extensions` | the extensions installed in the project, what each owns, and their packages — paid market ones by reference ([§14](#14-extensionsjson--installed-extensions)) | Pages, forms and rules |
 | Content | `Mail and PDF templates` | with the images they show | — |
 | Content | `Roles and access` | role groups, who is in them, who may use which feature (Settings → Accesses) | — |
 | Content | `Public API endpoints` | the endpoints only — API keys never travel | — |
@@ -1028,7 +1079,7 @@ The labels are not translated — they read the same in every interface language
 | Integrations | `Business logic` | the dynamic CRUDs with their SQL and Groovy methods, and the enumerations | — |
 
 A project that is not a REPORT project shows only Pages, forms and rules; Mail and PDF templates; Roles and access;
-Integration services; Business logic.
+Integration services; Business logic (Installed extensions is a REPORT project's part).
 
 **Export.** Everything starts ticked. **Export** collects the file in the background, like an import, and the PAGE
 shows it (below), not the dialog: the progress card says the part being collected with a live line within it, and
@@ -1036,8 +1087,9 @@ under the four headings each part's state — collected (with what it brought: *
 *"48 versions"*), being collected, or still to come (*"Waiting for another project's export to finish…"* while it
 queues). The file downloads by itself when it is ready, once, to the person who started it; **Your export is ready**
 then stays with **Download** and **Dismiss** (and what the file does NOT carry after all, and why — business logic,
-templates or integrations that could not be read are left out rather than written empty). The file waits thirty
-minutes; a platform restart loses it. One export of a project runs at a time — anyone who opens the project sees it
+templates or integrations that could not be read are left out rather than written empty). The file waits a day to
+be fetched and thirty minutes after; a finished export survives a restart of the platform, a running one is shown
+failed (export again). One export of a project runs at a time — anyone who opens the project sees it
 running, and who started it. An export that would split the rules and
 queries between Pages and Business logic (one ticked without the other) fails with a message saying so when the
 business logic cannot be read: nothing could tell its rules from the pages'. Leaving a part out leaves its entries
@@ -1761,3 +1813,7 @@ To build a dynamic project by hand (producing an exact `.mrjun` on output):
     `"database"` key and a `rep-objects.sources` holding any source of the project's own make the file carry the
     Database even with no dump — and its import replaces the target's data sources; say `"database": false` to keep
     them. `mrjun.py inspect` prints what the file carries before you upload it.
+23. ⛔ **A `.dext` is not a project archive.** The Import dialog refuses it, and its `payload.mrjun` must never be
+   imported as a project — the import would replace the parts of the target it carries. Extensions —
+   [39](39-extensions.md).
+

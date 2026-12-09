@@ -644,7 +644,10 @@ Never `ctx.settings.set` on mount — the drawer saves every write, and the fiel
 * **One value, one scale of precision.** A JavaScript number holds integers exactly only up to 2⁵³ and decimals as
   binary fractions: send `LONG`, `BIG_INTEGER` and `BIG_DECIMAL` values as TEXT when every digit matters (§2.1).
 * **A localized field** (`localized: true` on a multi-language form, [02](02-form-controls-reference.md)) holds one
-  value per language; switching the form's language re-renders the field with that language's value.
+  value per language. On the form it shows the viewer's language and takes no input — a click opens its languages
+  panel ([20](20-localization.md)), where your component runs once per language, each copy with its own `ctx.field`
+  holding that language's value. Write it as the single field it is: nothing in the script needs to know the
+  language, and a copy's `set` counts as an edit of that language.
 * **The html block's rules apply in full** — one prefix for every class, CSS from theme tokens, listeners and
   timers through `ctx.onCleanup`, no `setHtml` over `<plugin>` children ([24](24-html-component-studio.md) §6,
   [24a](24a-theming-and-dark-mode.md)).

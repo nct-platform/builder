@@ -17,6 +17,7 @@ than no check.
 
 Run locally the same way:   IDENTITY_WORDS="foo,bar" python3 .github/leakscan.py
 """
+import io
 import os
 import re
 import sys
@@ -28,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # This file is full of the shapes it hunts for; scanning it would flag every rule below.
 SKIP_FILES = {".github/leakscan.py"}
 SKIP_DIRS = {".git", "__pycache__", ".idea", ".vscode", "node_modules"}
-ARCHIVE_SUFFIX = (".mrjun",)
+ARCHIVE_SUFFIX = (".mrjun", ".dext")
 SNIFF = 8192          # bytes examined to decide text vs binary
 EXCERPT = 60
 
@@ -166,6 +167,21 @@ def main():
                         if is_text(body):
                             scan_text(body.decode("utf-8", "replace"),
                                       f"{rel} :: {info.filename}", findings, identity)
+                        elif info.filename.lower().endswith(ARCHIVE_SUFFIX):
+                            # a .dext holds its payload as a nested .mrjun: one level deeper, the same scan
+                            try:
+                                with zipfile.ZipFile(io.BytesIO(body)) as inner:
+                                    for member in inner.infolist():
+                                        if member.is_dir():
+                                            continue
+                                        nested = inner.read(member.filename)
+                                        if is_text(nested):
+                                            scan_text(nested.decode("utf-8", "replace"),
+                                                      f"{rel} :: {info.filename} :: {member.filename}", findings,
+                                                      identity)
+                            except Exception as exc:        # a nested archive nobody can open
+                                findings.append((f"{rel} :: {info.filename}", 0, "unreadable archive member",
+                                                 type(exc).__name__, "the scanner could not read it, so nobody vetted it"))
             except Exception as exc:                        # not a zip / truncated
                 findings.append((rel, 0, "unreadable archive", type(exc).__name__,
                                  "the scanner could not open it, so nobody vetted it"))

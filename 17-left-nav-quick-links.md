@@ -204,6 +204,9 @@ Here `linkModel.identifier` `03e4579a-…` is the content `identifier` of the `S
   practice, but the code path exists.
 - Neither resolvable ⇒ `href = "#"`.
 - A **group** (no `linkModel`, has `children`) renders as a collapsible sidebar section labelled by its `name`.
+- ⛔ The **top level** holds sections only, and a section is never a link: a link that stands there has no section to be shown in and
+  is on nobody's screen (checked live 2026-12-08). Always `quicklink add --group <section>`; without it the command warns, and so does
+  `validate`.
 
 ## How to construct from scratch — add a quick link
 

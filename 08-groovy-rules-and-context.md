@@ -238,8 +238,8 @@ Under the `contexts` key (an array). Worked example:
 
 > DB note: the `nct_rule` table has a `context_identifiers` column
 > (JSONB) and `system_rule` (BOOLEAN). In the **export** the counterparts are `contextIdentifiers` and **`hidden`**
-> (not `systemRule`). The `context` table stores `crud_aliases`(JSONB) and `crud_names`(JSONB); the export
-> contains only `crudAliases`.
+> (not `systemRule`). The `context` table stores `crud_aliases` (JSONB) — there is no `crud_names` column; the export
+> contains `crudAliases`.
 
 > ⚠️ **`crudAliases[]` is the ONLY crud↔context link — dynamic CRUDs carry no context reference.** A crud in
 > `dynamic-cruds.json` has `alias`/`dtoFields`/`methods`/`source*` and **no `contextIdentifier`**; the sole record

@@ -559,6 +559,32 @@ Item fields: `id` (the tab's uuid), `name`, `order`, `iconClass`, `localizedMap.
 > BIG tabs. In the UI the same switch is the **Size** dropdown in the tab editor ("Edit Tabs" toolbar
 > button), so an author can see and change it after the fact; the point of the
 > rule is not to make them.
+> ### Vertical tabs — `orientation`, `side`, `navColumns`
+>
+> Three optional keys of `tabModel` turn the strip into a column beside the content:
+>
+> | Key | Values | When absent |
+> |---|---|---|
+> | `orientation` | `"HORIZONTAL"` \| `"VERTICAL"` | `HORIZONTAL` — every tab set written before these keys renders exactly as before |
+> | `side` | `"LEFT"` \| `"RIGHT"` — VERTICAL only | `LEFT` |
+> | `navColumns` | `2`…`4` — width of the tab column in grid columns of 12, VERTICAL only | `3` (a value outside 2…4 also reads as `3`) |
+>
+> A name the platform does not know (`"orientation": "SIDE"`) is read as the default without a word, and a `navColumns`
+> that is not a number makes the whole `tabModel` unreadable — the set is drawn with **no tabs**; `validate` reports both.
+> On a phone (narrower than 768 px) a vertical set becomes a horizontal strip that scrolls sideways, above the content;
+> `size` keeps its meaning in both orientations. **House rule:** vertical when a set has **more than five tabs** or
+> its names are long (a horizontal strip would wrap); horizontal otherwise. Example — six sections, column on the right,
+> four grid columns wide:
+>
+> ```json
+> {"items":[{"id":"…","name":"Profile","order":0}, …],
+>  "size":"SMALL","orientation":"VERTICAL","side":"RIGHT","navColumns":4}
+> ```
+>
+> ⛔ **`extensionTabs` (a property of the tab node) and the tab marks inside it are written only by an extension's
+> install** ([39](39-extensions.md) §4a) — never author them, never copy them from another node or project: they tell
+> the platform which tabs an installed extension owns, and a hand-made one makes an uninstall remove the wrong tab.
+>
 > **Which tab opens.** `?tab=<tab id | name>` in the URL (or `?tab.<tab-set identifier>=…` for one set), else the
 > session's last tab on this node, else the first by `order`. The session remembers the tab per tab-set node, not per
 > record, so every navigation that lands on a record page should name its tab (`…?id=<id>&tab=<tabId>`). Full rules —

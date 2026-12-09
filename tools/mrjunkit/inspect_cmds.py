@@ -5,6 +5,7 @@ import os
 from collections import Counter
 
 from . import core
+from . import dext
 
 
 # ---------------------------------------------------------------------------
@@ -49,6 +50,10 @@ def _rep_count(rep, coll):
 
 
 def cmd_inspect(args):
+    # an unpacked .dext (its manifest carries formatVersion) is an extension package, not a project archive (doc 39)
+    if dext.is_dext(args.project):
+        core.out("\n".join(dext.inspect_lines(args.project)))
+        return
     p = core.Project(args.project)
     # An archive that carries no pages, or no database, is a valid export of its other parts — read it as such.
     absent = p.stand_in_absent_parts()
@@ -92,6 +97,10 @@ def cmd_inspect(args):
     lines.append("Locales: %s" % ", ".join(p.locales()))
     lines.append("")
     lines.extend(_carries_lines(p))
+    extension_lines = dext.extensions_lines(p)
+    if extension_lines:
+        lines.append("")
+        lines.extend(extension_lines)
     lines.append("")
     if core.F_BRANCHES in absent:
         lines.append("Content tree: not in this archive (no branches.json) — an import leaves the target's pages, "

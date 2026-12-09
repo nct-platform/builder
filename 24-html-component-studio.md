@@ -1180,8 +1180,9 @@ ctx.service.security.hasAllRoleGroups('<GroupA>', '<GroupB>')   // EVERY one of 
 ```
 
 They answer from the same membership the page's own access checks use, at once and without a call, comparing names
-case-blind as the rule does — including the platform's "I am author" switch: an author browsing their site as a
-visitor is answered as a visitor. `roles` are the roles the reader holds through their groups.
+case-blind as the rule does. The platform's "I am author" switch does not change these answers: switched off, it hides
+only the author's tools on the page (the quick links, the plugins' settings, the right panel), never who the reader is.
+`roles` are the roles the reader holds through their groups.
 
 That is a UI convenience and nothing more. Author JS runs in the visitor's browser: anything checked there can be
 edited in the console, and a hidden button's `ctx.callBl(...)` can still be typed. **The decision is made on the
@@ -1220,11 +1221,10 @@ and scope the data itself (§9a.5).
 > fails with a missing-method error. And do not confuse it with `service.global.*` (the YAML global functions,
 > doc 16): different namespace, different thing.
 >
-> ⚠️ **The browser and the rule can answer differently for an AUTHOR.** The page masks an author who browses their
-> site as a visitor (the "I am author" switch), so `ctx.service.security` says "not an author" while the rule, which
-> asks for the real membership, says "author". For every other reader both answer from the same groups. Draw from
-> the browser's answer; decide with the rule's. A group check that fails inside the rule answers a plain `false`,
-> never an error — so smoke-test the groups you gate on once on your platform
+> ⚠️ **The browser and the rule answer from the same groups** — for an author too, whatever the "I am author" switch
+> says. Draw from the browser's answer; decide with the rule's (the browser's copy can be edited by its reader). A
+> group check that fails inside the rule answers a plain `false`, never an error — so smoke-test the groups you gate
+> on once on your platform
 > (`return [g: service.security.hasAnyRoleGroup('<a group you hold>'), me: service.security.user()]`).
 
 ### 9a.4 Hiding the control is not the protection

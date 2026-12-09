@@ -83,24 +83,22 @@ user **reimports** to get a working application with **dynamic CRUD integration*
 `empty` is an **admin skeleton of a REPORT project**, not a blank slate. Already present:
 
 - **`tenant.json`**: `{name, alias, description, domain, status:"published", template:false, importedFrom:[],
-  locales:["en_US","hy_AM"]}` — the shipped values are the neutral `base`/`base.template`; `locales` determine
+  locales:["en_US","hy_AM"]}` — the shipped values are a sample (`zibil` / `forseti.zibil`); `locales` determine
   for which languages you need `localizedNames`. Set your own name/alias/domain; the target tenant's realm and
   client are used on import regardless.
 - **`rep-objects.json`**: `queries: 6` (`Countries`, `Rimm Brand Start With`, `Rimm Countries Start with`,
   `Rimm Equipments`, `Rimm Users by Role Group`, `Rimm User Start With`), `settings: 4`, `processGroups: 2`,
   `roleGroups: 2` (`Author`, `Developer`), `mailTemplates: 5` (`Company Invitation`, `Event Reminder`,
-  `Password Recovery`, `sendIntakeInit`, `User Registration`), **`sources: 1`** — one INTERNAL source named
-  `data`, carrying only placeholders (`hostName: "localhost"`, `dbName: "project_db"`, `schemaName: "data"`,
-  `userName: "project_user"`, empty `password`, `realmName`/`clientName` null). Everything else
-  (`workflows/rules/contexts/formGroups/forms/schedulers/userRoleGroupAssignments/pdfTemplates`) is **empty**.
-  ⚠️ **`sources` is NOT empty any more.** Adding "your" INTERNAL source next to it leaves the export with two
-  INTERNAL sources over two different schemas, and the import materializes both. Either reuse the shipped
-  `data` row (repoint its `schemaName`) or delete it before adding your own — never both.
-  ⛔ **They are placeholders on purpose, and yours must be too.** The import rewrites every INTERNAL row onto
+  `Password Recovery`, `sendIntakeInit`, `User Registration`), `featureAccesses`, and **`sources: []`** — the
+  baseline ships no source: add exactly one INTERNAL source of your own (placeholders only — below). Everything
+  else (`workflows/rules/contexts/formGroups/forms/schedulers/userRoleGroupAssignments/pdfTemplates`) is
+  **empty**, and there is **no `apiExposures` key** — leave it out (an empty list deletes every public-API endpoint
+  of the target on import).
+  ⛔ **Source rows are placeholders on purpose, and yours must be too.** The import rewrites every INTERNAL row onto
   the RECIPIENT's database, role and password before it saves it, and normalises the host afterwards — so
   nothing you write there is ever used. What you write there IS, however, published: a `.mrjun` is a file that
   gets mailed, committed and bundled into libraries. Never put a real host, role or password in one. The
-  export strips them now (`sourceWithoutSecrets`), but an archive you assemble by hand is on you.
+  platform's export strips them now, but an archive you assemble by hand is on you.
 - **`integrations.json`**: the pinned **Business Logic** integration. Keep it — the import starts integrations
   before it imports `dynamic-cruds.json`, and a dynamic CRUD binds to a RUNNING integration ([00](00-export-format-and-import.md)).
 - ⚠️ **Dangling `roleGroupAccessors` on the baseline pages.** Baseline page nodes carry a `roleGroupAccessors`

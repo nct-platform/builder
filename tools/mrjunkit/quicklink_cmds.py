@@ -435,6 +435,14 @@ def _resolve_labels(args, locales):
     return label, (per_locale or None)
 
 
+def _warn_outside_a_section(args):
+    """The top level of the menu holds sections, and a section is never a link: one added there is in the file and on no screen."""
+    if not args.group:
+        core.out("  WARNING: no --group — the top level of the left nav holds SECTIONS only, so this link is shown to nobody. "
+                 "Add it with --group <section> (created if missing; --group-loc for its heading). "
+                 "(17-left-nav-quick-links.md)")
+
+
 def cmd_quicklink_add(args):
     p = core.Project(args.project)
     root = p.root_content
@@ -460,6 +468,7 @@ def cmd_quicklink_add(args):
     where = ("group %r" % args.group) if args.group else "top level"
     core.out("quick link added: %r -> page %s <%s> under %s; %d left-nav node(s) updated"
              % (label, page.get("name"), target, where, updated))
+    _warn_outside_a_section(args)
     # A link the user can't reach is invisible. The root/Home page's OWN nav is what
     # the project front door lands on — if it's empty, the CDD links won't show there.
     root_navs = _root_own_left_nav_nodes(root)
@@ -486,6 +495,7 @@ def cmd_quicklink_add_external(args):
     where = ("group %r" % args.group) if args.group else "top level"
     core.out("external quick link added: %r => %s under %s; %d left-nav node(s) updated"
              % (label, args.url, where, updated))
+    _warn_outside_a_section(args)
 
 
 # ---------------------------------------------------------------------------

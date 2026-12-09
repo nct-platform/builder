@@ -369,7 +369,7 @@ def build_parser():
     sp.add_argument("--label", help="link text — ONE string, copied to every locale (use for a single-locale project)")
     sp.add_argument("--label-loc", action="append", metavar="locale=text",
                     help="per-locale label, e.g. --label-loc en_US=Home --label-loc hy_AM=Տուն (multilingual navs — doc 20)")
-    sp.add_argument("--group", help="group name to nest under (created if missing); omit for top level")
+    sp.add_argument("--group", help="the menu section to put the link in (created if missing) — outside a section a link is not shown")
     sp.add_argument("--group-loc", action="append", metavar="locale=text",
                     help="per-locale GROUP heading, e.g. --group-loc en_US=Directories --group-loc hy_AM=Տեղեկատուներ "
                          "(localizes the nav section header — omit and a multi-locale nav shows it in one language, doc 20)")
@@ -379,7 +379,7 @@ def build_parser():
 
     sp = ql.add_parser("add-external", help="append an external (URL) quick link to the shared 'Nct left nav' node")
     _add_project(sp)
-    sp.add_argument("--group", help="group name to nest under (created if missing); omit for top level")
+    sp.add_argument("--group", help="the menu section to put the link in (created if missing) — outside a section a link is not shown")
     sp.add_argument("--label", help="link text — ONE string, copied to every locale (single-locale project)")
     sp.add_argument("--label-loc", action="append", metavar="locale=text",
                     help="per-locale label (multilingual navs — doc 20)")
@@ -784,6 +784,9 @@ def build_parser():
     sp.add_argument("--keep-api-exposures", action="store_true",
                     help="accept a rep-objects.apiExposures list (a WARNING instead of an error) — only when the "
                          "import is MEANT to make the target's API endpoints exactly that list (doc 32 §6)")
+    sp.add_argument("--emit-references", metavar="FILE.jsonl",
+                    help="also write every reference a check resolves (object kind and key at both ends, resolved or "
+                         "not, read from code or from a field) as JSON lines; the printed report is unchanged")
     sp.set_defaults(func=validate_cmds.cmd_validate)
 
     # -- coverage -----------------------------------------------------------

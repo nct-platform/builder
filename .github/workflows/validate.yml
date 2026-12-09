@@ -21,6 +21,9 @@ jobs:
           python3 tools/mrjun.py --help > /dev/null
           test "$(python3 tools/mrjun.py --help | grep -c '^    [a-z]')" -ge 25
 
+      - name: toolkit tests
+        run: python3 -m unittest discover -s tools/tests -v
+
       - name: empty.mrjun round-trips
         run: |
           python3 tools/mrjun.py unpack initialtemplates/empty.mrjun ./_e

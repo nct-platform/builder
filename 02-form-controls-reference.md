@@ -266,6 +266,7 @@ counterparty, stored per locale:
 | `prohibitedPredicateIdentifier` | String (UUID) | Predicate rule (`ruleType=PREDICATE`); `true` → control read-only (label). Executed on every render. | no | null |
 | `alwaysProhibited` | Boolean | Unconditional read-only, WITHOUT calling the executor (faster than predicate=const true). | no | null(false) |
 | `localized` | Boolean | The value is stored per locale (`localize[field][locale]` for CRUD, `attrs.__localize__[field][locale]` for GLOBAL/CONTEXT). **Two hard prerequisites (see "Localized fields" below):** the parent form must be multi-language, and for `CRUD` scope the CRUD must have a localization ObjectNode column (the CRUD's `localizationField`) — the settings-panel checkbox rejects the flag otherwise. Hand-authoring bypasses that guard → a control that stores no per-locale values. | no | null(false) |
+| `showLanguageBadge` | Boolean | A `localized` field on a multi-language form shows a badge in the field — the language shown and how many languages are filled (`RU 2/3`). `false` hides the badge; the field still opens its languages panel on a click ([20](20-localization.md)). | no | null(true) |
 | `alwaysMandatory` | Boolean | The field is always mandatory. | no | null(false) |
 | `mandatoryValidationMessages` | `Map<String,String>` | Localized "required field" error texts (`locale → message`). Keys are locale strings (`"en_US"`/`"hy_AM"`/…) or a language (`"en"`). | no | `{}` |
 | `mandatoryPredicateIdentifier` | String (UUID) | Predicate: when `true` → the field is mandatory (conditional mandatoriness; when `alwaysMandatory=false`). | no | null |
@@ -1392,8 +1393,8 @@ pagination). Structure: `.list-control-container` → header (`createNewActions`
 
 ### 8. List item (subform) — `dynaform.list.item.plugin`
 
-This is **not** a control with settings, but a nested form container — one per editable Create/Edit sub-form of a List. HTML — just a `<form>` with a
-languageSelector + content.
+This is **not** a control with settings, but a nested form container — one per editable Create/Edit sub-form of a List. HTML — just a `<form>` with the
+content and the languages panel of its localized fields.
 
 **Node shape:** the list-item node has **no `settings` slot at all** — its
 `properties` keys are exactly `["className","isParsis","styleName","tagProperties"]` (the same generic set as a
@@ -1851,8 +1852,12 @@ With `localized: true` the value is stored per locale:
 - **CRUD scope:** `localize.<field>.<locale>` (inside the crud-value).
 - **GLOBAL/CONTEXT scope:** `attrs.__localize__.<field>.<locale>`.
 
+On the form the field shows the viewer's language with a half-transparent badge (`RU 2/3` — shown language, filled
+languages); a click opens its languages panel, the same field once per language ([20](20-localization.md)).
+`showLanguageBadge: false` in the settings hides the badge and nothing else; absent / `true` shows it.
+
 Locale resolution: session → tenant default → the first tenant locale. `context.data.localeKey` returns it in
-rules. The `jsonNodeExpression` path is also supported inside localize. Empty non-default locales are auto-translated on save. See
+rules. The `jsonNodeExpression` path is also supported inside localize. The empty languages of a text field are machine-translated in its languages panel ([20](20-localization.md)) — on a change and on the panel's Save. See
 [01-content-model-and-pages.md](01-content-model-and-pages.md) about form multi-language (the toggle is on
 the form node, not on the control), and [20-localization.md](20-localization.md) for the full localization model.
 

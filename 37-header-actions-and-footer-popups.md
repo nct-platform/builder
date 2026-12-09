@@ -34,6 +34,9 @@
 > every list and entry and runs every drawn component through the html component checks (§8). Live, after import: MCP
 > `nct_ui_list_header_footer_items`, `nct_ui_get_header_footer_item`, `nct_ui_save_header_footer_item`,
 > `nct_ui_delete_header_footer_item`, `nct_ui_move_header_footer_item` (§9).
+>
+> Header actions and footer popups are part of an extension: they travel, install, update and uninstall with it — see
+> [39](39-extensions.md).
 
 ---
 

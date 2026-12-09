@@ -7,7 +7,9 @@ import os
 import re
 
 from . import core
+from . import dext
 from . import dyncheck
+from . import refemit
 from . import staticpage_cmds
 
 # Flat per-locale text maps: {localeKey: value}. Their top-level keys ARE tenant
@@ -44,7 +46,22 @@ def _collect_identifiers(rep):
 
 
 def cmd_validate(args):
+    target = getattr(args, "emit_references", None)
+    if not target:
+        return _validate(args)
+    refemit.start(target)
+    try:
+        return _validate(args)
+    finally:
+        refemit.stop()
+
+
+def _validate(args, package=None):
+    # an unpacked .dext: the package's checks, then its payload validated as a partial archive (doc 39)
+    if package is None and dext.is_dext(args.project):
+        return _validate_dext(args)
     p = core.Project(args.project)
+    p.package = package
     # An export carries the parts its author ticked (doc 00 §"Export shape"): one without pages has no branches.json,
     # one without the database no project-db.dump. Both are valid; every check reads the parts that ARE there, and a
     # reference into a part the file does not carry is resolved by the import in the target project, not here.
@@ -65,6 +82,9 @@ def cmd_validate(args):
 
     # -- rep-objects.apiExposures: absent or null is the only value a build may carry (doc 32 §6) --
     _check_api_exposures(p, r, getattr(args, "keep_api_exposures", False))
+
+    # -- extensions.json: the installed extensions, a paid one never travelling in the file (doc 00 §14) --
+    dext.check_extensions(p, r)
 
     ids = _collect_identifiers(rep)
     context_ids = ids["contexts"]
@@ -149,6 +169,7 @@ def cmd_validate(args):
             r.err("rule %r: ruleType %s should have executor %s, got %s"
                   % (rule.get("name"), rt, exp, rule.get("executor")))
         for ci in rule.get("contextIdentifiers", []) or []:
+            refemit.emit("rules.contextIdentifiers", "RULE", rule.get("identifier"), "CONTEXT", ci, ci in context_ids)
             if ci not in context_ids:
                 # Dangling rule->context refs occur in shipped, importable exports
                 # (the platform imports them fine), matching the tolerance already
@@ -180,9 +201,16 @@ def cmd_validate(args):
             for sid in (ig.get("dataSourceIdentifiers") or []):
                 if isinstance(sid, str) and sid.strip():
                     declared_data_sources.add(sid)
+    # A package names the sources it reads through in its manifest: the target's own take their place (doc 39).
+    asked_sources = p.package["sources"] if p.package is not None else set()
     for q in rep.get("queries", []) or []:
         si = q.get("sourceIdentifier")
-        if si and si not in source_ids and si != rimm_src and si not in declared_data_sources:
+        # the platform's own source (rimm) and an integration's are made by the import in the target - no object of
+        # this archive, so no reference of it
+        if si in source_ids or (si != rimm_src and si not in declared_data_sources):
+            refemit.emit("queries.sourceIdentifier", "QUERY", q.get("identifier"), "DATA_SOURCE", si, si in source_ids)
+        if si and si not in source_ids and si != rimm_src and si not in declared_data_sources \
+                and si not in asked_sources:
             r.warn("query %r references sourceIdentifier %s not in sources[] "
                    "(ok if platform-internal)" % (q.get("name"), si))
 
@@ -226,11 +254,17 @@ def cmd_validate(args):
     # -- forms / formGroups -------------------------------------------------
     for fg in rep.get("formGroups", []) or []:
         for ci in fg.get("contextIdentifiers", []) or []:
+            refemit.emit("formGroups.contextIdentifiers", "FORM_GROUP", fg.get("identifier"), "CONTEXT", ci,
+                         ci in context_ids)
             if ci not in context_ids:
                 r.err("formGroup %r dangling contextIdentifier %s" % (fg.get("name"), ci))
         # Mapping refs to deleted predicates/forms are tolerated by the platform
         # (real working exports carry orphaned mappings) -> warn, don't fail.
         for m in (fg.get("predicateFormMapping") or {}).get("mapping", []) or []:
+            refemit.emit("formGroups.predicateFormMapping", "FORM_GROUP", fg.get("identifier"), "RULE",
+                         m.get("predicateIdentifier"), m.get("predicateIdentifier") in rule_ids)
+            refemit.emit("formGroups.predicateFormMapping", "FORM_GROUP", fg.get("identifier"), "FORM",
+                         m.get("formIdentifier"), m.get("formIdentifier") in form_ids)
             if m.get("predicateIdentifier") and m["predicateIdentifier"] not in rule_ids:
                 r.warn("formGroup %r mapping references dangling predicateIdentifier %s"
                        % (fg.get("name"), m["predicateIdentifier"]))
@@ -239,8 +273,16 @@ def cmd_validate(args):
                        % (fg.get("name"), m["formIdentifier"]))
     for form in rep.get("forms", []) or []:
         for ci in form.get("contextIdentifiers", []) or []:
+            refemit.emit("forms.contextIdentifiers", "FORM", form.get("identifier"), "CONTEXT", ci, ci in context_ids)
             if ci not in context_ids:
                 r.err("form %r dangling contextIdentifier %s" % (form.get("name"), ci))
+    # a context lists the CRUDs it exposes by alias - the reference the check below reads the other way round
+    if crud_file is not None:
+        crud_aliases_folded = {a.lower() for a in crud_aliases if isinstance(a, str)}
+        for c in rep.get("contexts", []) or []:
+            for alias in c.get("crudAliases", []) or []:
+                refemit.emit("contexts.crudAliases", "CONTEXT", c.get("identifier"), "CRUD", alias,
+                             isinstance(alias, str) and alias.lower() in crud_aliases_folded)
 
     # -- dynamic cruds ------------------------------------------------------
     for crud in cruds:
@@ -250,18 +292,27 @@ def cmd_validate(args):
         if isinstance(rep.get("contexts"), list) and alias not in all_ctx_aliases:
             r.err("crud alias %r is not listed in any context.crudAliases" % alias)
         si = crud.get("sourceIdentifier")
+        if si in source_ids or si != rimm_src:
+            refemit.emit("cruds.sourceIdentifier", "CRUD", alias, "DATA_SOURCE", si, si in source_ids)
         # the rimm/platform source is valid even though it isn't in sources[]
-        if si and si not in source_ids and si != rimm_src:
+        if si and si not in source_ids and si != rimm_src and si not in asked_sources:
             r.warn("crud %r references sourceIdentifier %s not in sources[] "
                    "(ok if platform-internal)" % (alias, si))
         for m in crud.get("methods", []) or []:
             if m.get("methodType") == "SQL" and m.get("queryIdentifier"):
+                refemit.emit("cruds.methods.queryIdentifier", "CRUD", alias, "QUERY", m["queryIdentifier"],
+                             m["queryIdentifier"] in query_ids)
                 if m["queryIdentifier"] not in query_ids:
                     r.err("crud %r method %r references dangling queryIdentifier %s"
                           % (alias, m.get("methodName"), m["queryIdentifier"]))
                 else:
                     _check_sql_mirror(alias, m, queries_by_id.get(m["queryIdentifier"]), r)
             if m.get("methodType") == "GROOVY" and m.get("ruleIdentifier"):
+                # without the rule in rules[], a method WITH a script is no dangling reference: the import builds
+                # the hidden rule from that script
+                if m["ruleIdentifier"] in rule_ids or not (m.get("script") or "").strip():
+                    refemit.emit("cruds.methods.ruleIdentifier", "CRUD", alias, "RULE", m["ruleIdentifier"],
+                                 m["ruleIdentifier"] in rule_ids)
                 # A GROOVY method's ruleIdentifier MAY be missing from rep-objects.rules[]: a platform export
                 # carries the hidden rule there (with the business logic), but an archive built by hand does not,
                 # and the importer then creates it from the method's own `script`. So "not in rule_ids"
@@ -363,6 +414,8 @@ def cmd_validate(args):
     _check_workflow_start_seeds_entity(p, r)
     # -- service.workflow.start("<identifier>") pointing at a workflow that is missing or not deployed --
     _check_rule_workflow_start_targets(p, r)
+    if refemit.active():
+        _emit_rule_calls(p)
     # -- service.security.users / .roleGroups: refused in a predicate, a member that does not exist, a rule that
     #    adds people left open to every signed-in user (or to anyone) --
     _check_rule_manages_people(p, r)
@@ -434,6 +487,8 @@ def cmd_validate(args):
     # -- a gateway predicate that answers from the case's stale context snapshot -> one branch is dead --
     _check_gateway_predicate_reads_record(p, r)
     _check_tabs(p, r)
+    # -- a left navigation entry without its uuid cannot be edited, moved or removed --
+    _check_menu_uuids(p, r)
     _check_chart_bindings(p, r)
     # -- a chart whose js selects an element its own html does not contain / a Plotly chart on a canvas --
     _check_chart_mount_matches_engine(p, r)
@@ -587,6 +642,8 @@ def cmd_validate(args):
     _check_one_table_plugin_per_page(root, r)
     # -- authored tabs render SMALL; BIG (or an omitted size) is a chunky bar nobody chose --
     _check_tab_size(root, r)
+    # -- vertical tabs: orientation / side / navColumns carry values the platform reads --
+    _check_tab_layout(root, r)
 
     # -- process.table.pluin typo must be preserved -------------------------
     plugin_names = {n.get("pluginName") for n, _p, _pt in core.iter_nodes(root)}
@@ -616,32 +673,71 @@ def cmd_validate(args):
     return 0
 
 
+def _validate_dext(args):
+    """An unpacked `.dext`: what a package must be (doc 39 §2-§3), what its payload must never carry, then the usual
+    checks of the payload as a partial archive. Non-zero when either finds an error."""
+    r = Report()
+    dext.check_package(args.project, r)
+    with dext.Payload(args.project) as payload:
+        if payload.path is not None:
+            dext.check_payload(payload.path, r)
+        dext.check_graph(args.project, payload.path, r)
+        core.out("validate: extension package %s" % os.path.basename(os.path.abspath(args.project)))
+        if r.warnings:
+            core.out("\nWARNINGS (%d):" % len(r.warnings))
+            for w in r.warnings:
+                core.out("  ! %s" % w)
+        if r.errors:
+            core.out("\nERRORS (%d):" % len(r.errors))
+            for e in r.errors:
+                core.out("  x %s" % e)
+        package_failed = bool(r.errors)
+        core.out("\n— the payload (payload.mrjun) as a partial archive —")
+        payload_failed = 1
+        if payload.path is not None:
+            inner = type(args)(**vars(args))
+            inner.project = payload.path
+            payload_failed = _validate(inner, dext.package_facts(args.project))
+    if package_failed or payload_failed:
+        return 1
+    return 0
+
+
 def _check_api_exposures(p, r, keep):
     """`apiExposures` is the one rep-objects key whose PRESENCE is destructive (doc 32 §6): on import a list makes
     the target's API endpoints exactly that list and [] deletes every endpoint with its key bindings — bindings no
     archive brings back. An export of a live project writes it, so a base taken from one carries it into the build
-    unless somebody removes it. Refused unless restoring exactly that list is the import's purpose."""
+    unless somebody removes it. Refused unless restoring exactly that list is the import's purpose.
+    A package's endpoints are ADDED to the target's (doc 39): only what is wrong in them is said."""
     state, _count, words = core.api_exposures_state(p.rep)
     if state in ("absent", "null"):
+        return
+    if p.package is not None and state != "invalid":
+        _check_api_exposure_contents(p, r)
         return
     if state == "invalid":
         r.err("rep-objects.apiExposures is %s. Remove the key — `mrjun.py api-exposures drop` — a build "
               "leaves it out (doc 32 §6)." % words)
     elif keep:
         r.warn("rep-objects.apiExposures: %s — kept on purpose (--keep-api-exposures, doc 32 §6)." % words)
-        for slug, method, path, rule in core.api_exposure_missing_rules(p.rep):
-            r.warn("rep-objects.apiExposures: the rule call %s /%s%s runs rule %s, which rules[] does not have — "
-                   "after import that operation answers 404 endpoint_not_found until it exists (doc 32 §3.15)."
-                   % (method, slug, "/" + path if path else "", rule))
-        for slug, code, key, words in core.api_exposure_ai_problems(p.rep):
-            (r.warn if code == "unknown_key" else r.err)(
-                "rep-objects.apiExposures: /%s aiDescriptions%s %s (doc 32 §3.16, §6)."
-                % (slug, "[%s]" % key if key else "", words))
+        _check_api_exposure_contents(p, r)
     else:
         r.err("rep-objects.apiExposures: %s. A build leaves this key out: it is what an export of a LIVE project "
               "writes, never something to author. Remove it — `mrjun.py api-exposures drop` — or, only when "
               "the import is MEANT to make the target's endpoints exactly this list, run validate with "
               "--keep-api-exposures (doc 32 §6)." % words)
+
+
+def _check_api_exposure_contents(p, r):
+    """The endpoints themselves: a rule call whose rule the file lacks, an AI description that says nothing."""
+    for slug, method, path, rule in core.api_exposure_missing_rules(p.rep):
+        r.warn("rep-objects.apiExposures: the rule call %s /%s%s runs rule %s, which rules[] does not have — "
+               "after import that operation answers 404 endpoint_not_found until it exists (doc 32 §3.15)."
+               % (method, slug, "/" + path if path else "", rule))
+    for slug, code, key, words in core.api_exposure_ai_problems(p.rep):
+        (r.warn if code == "unknown_key" else r.err)(
+            "rep-objects.apiExposures: /%s aiDescriptions%s %s (doc 32 §3.16, §6)."
+            % (slug, "[%s]" % key if key else "", words))
 
 
 def _prop_string_value(node, key):
@@ -670,7 +766,8 @@ def _check_homepage_and_nav(p, root, r):
       * root/Home has no Redirect and no landing content -> the bare URL is blank (WARN).
       * a Redirect that doesn't resolve to a real page -> dead front door (ERROR on root, WARN elsewhere).
       * a freshly-built business page not reachable from any populated nav or redirect -> invisible (WARN).
-    See 21-homepage-and-redirect.md and 17-left-nav-quick-links.md.
+    See 21-homepage-and-redirect.md and 17-left-nav-quick-links.md. A package has no front door of its own, and a
+    page of it may be opened from the pages around it: of these, only its own links and headings are read.
     """
     from . import content_cmds, quicklink_cmds
 
@@ -680,7 +777,9 @@ def _check_homepage_and_nav(p, root, r):
     # (1) root/Home Redirect (the project front door). No Redirect is FINE when Home hosts its own
     # landing content (e.g. a dashboard) — only warn when Home is BOTH redirect-less AND empty.
     redirect = (_prop_string_value(root, "Redirect") or "").strip()
-    if not redirect:
+    if p.package is not None:
+        pass  # the root page of a package only holds its pages: the target's stays as it is
+    elif not redirect:
         home_plugins = _page_own_plugins(root)
         # `nct.html.plugin` counts: an authored HTML component IS landing content, and it is the
         # only shape a Home page can have in a project with no dynamic CRUDs to build a dashboard
@@ -791,7 +890,7 @@ def _check_homepage_and_nav(p, root, r):
                 linked.add(tgt.get("identifier"))
 
     for node, _pp, _pt in core.iter_nodes(root):
-        if node.get("pluginName") != "siteMapPage" or node is root:
+        if p.package is not None or node.get("pluginName") != "siteMapPage" or node is root:
             continue
         if node.get("id") is not None:
             continue  # built-in/system page (platform-managed nav)
@@ -942,6 +1041,17 @@ def _check_form_group_page_aliases(p, root, r):
         cp = form.get("contentIdentifier")
         if cp:
             fg_pages.setdefault(cp, ("form", form.get("name")))
+    if refemit.active():
+        for fg in p.rep.get("formGroups", []) or []:
+            lp = fg.get("contentPageIdentifier")
+            target = pages.get(lp)
+            refemit.emit("_check_form_group_page_aliases", "FORM_GROUP", fg.get("identifier"), "PAGE",
+                         target.get("uniqueIdentifier") if target else lp, target is not None)
+        for form in p.rep.get("forms", []) or []:
+            cp = form.get("contentIdentifier")
+            target = pages.get(cp)
+            refemit.emit("_check_form_group_page_aliases", "FORM", form.get("identifier"), "PAGE",
+                         target.get("uniqueIdentifier") if target else cp, target is not None)
     for pid, (role, owner) in fg_pages.items():
         node = pages.get(pid)
         if node is None:
@@ -1671,12 +1781,17 @@ def _check_header_footer(p, r):
     root = p.root_content
     page_ids = hf.page_ids(p)
     locales = set(p.locales())
+    page_keys = refemit.pages_by_key(root) if refemit.active() else {}
 
     def check_items(area, items, where, beside_label):
         seen, placed = set(), {}
         synthetic = {"pluginName": "siteMapPage", "name": where, "alias": "-", "children": []}
         for i, item in enumerate(items):
             uid = item.get("uuid")
+            if area == "header" and hf.kind_of(item) == "PAGE" and item.get("internal") is not False and uid:
+                target = (item.get("identifier") or "").strip()
+                refemit.emit("_check_header_footer", "CHROME_ITEM", "header:%s" % uid, "PAGE",
+                             page_keys.get(target, target), target in page_ids)
             label = "%s %s item #%d (%s)" % (where, area, i, uid or "no uuid")
             if not uid:
                 r.err("%s: no uuid — the editors and the MCP tools address an item by it (doc 37)" % label)
@@ -2207,6 +2322,56 @@ def _check_tab_size(root, r):
                    "that eats vertical space above every grid. Use BIG only for 2-3 top-level MODES, "
                    "never for section switching. (14-plugin-catalog-all.md §1.8)"
                    % (n.get("identifier"), alias or "-", ("%r" % size) if size else "ABSENT"))
+
+
+TAB_ORIENTATIONS = ("HORIZONTAL", "VERTICAL")
+TAB_SIDES = ("LEFT", "RIGHT")
+
+
+def _check_tab_layout(root, r):
+    """The keys that make a tab set vertical (14-plugin-catalog-all.md §1.8) hold values the platform reads.
+
+    `orientation` and `side` are names of fixed values: the platform silently reads any other name as the default
+    (HORIZONTAL, LEFT), so what was meant is lost without a trace (ERROR). `navColumns` that is not a number makes the
+    whole tab model unreadable - the set is drawn with no tabs (ERROR); a number outside 2…4 is read as 3 (WARN).
+    `side` / `navColumns` mean nothing to a horizontal set (WARN). Absent keys are the old, horizontal tab set and are
+    never flagged."""
+    def walk(n, alias=None):
+        if n.get("pluginName") == "siteMapPage":
+            alias = n.get("alias")
+        yield n, alias
+        for c in n.get("children") or []:
+            yield from walk(c, alias)
+
+    for n, alias in walk(root):
+        if n.get("pluginName") != "nct.tab.plugin":
+            continue
+        raw = ((n.get("properties") or {}).get("tabModel") or {}).get("stringValue")
+        try:
+            model = json.loads(raw) if raw else {}
+        except Exception:
+            continue
+        if not isinstance(model, dict):
+            continue
+        where = "tab node %r on page %r" % (n.get("identifier"), alias or "-")
+        orientation = model.get("orientation")
+        if orientation is not None and orientation not in TAB_ORIENTATIONS:
+            r.err("%s has tabModel orientation %r — it is HORIZONTAL or VERTICAL; the platform reads any other value "
+                  "as HORIZONTAL without a word (14-plugin-catalog-all.md §1.8)" % (where, orientation))
+        side = model.get("side")
+        if side is not None and side not in TAB_SIDES:
+            r.err("%s has tabModel side %r — it is LEFT or RIGHT; the platform reads any other value as LEFT "
+                  "(14-plugin-catalog-all.md §1.8)" % (where, side))
+        columns = model.get("navColumns")
+        if columns is not None and (not isinstance(columns, int) or isinstance(columns, bool)):
+            r.err("%s has tabModel navColumns %r — a number, 2…4; anything else makes the whole tab model unreadable "
+                  "and the set is drawn with no tabs" % (where, columns))
+        elif columns is not None and not 2 <= columns <= 4:
+            r.warn("%s has tabModel navColumns %r — 2…4 grid columns; the platform reads any other number as 3"
+                   % (where, columns))
+        if orientation != "VERTICAL" and (side is not None or columns is not None):
+            r.warn("%s sets side / navColumns on a horizontal tab set — they mean something only with "
+                   "\"orientation\": \"VERTICAL\"" % where)
 
 
 def _check_one_table_plugin_per_page(root, r):
@@ -3954,15 +4119,19 @@ def _check_crud_method_refs(p, r):
     for rule in p.rep.get("rules", []) or []:
         rr = rule.get("rule")
         if isinstance(rr, dict):
-            sources.append(("rule %r" % rule.get("name"), rr.get("ruleScriptStr", "") or ""))
+            sources.append(("rule %r" % rule.get("name"), rr.get("ruleScriptStr", "") or "",
+                            ("RULE", rule.get("identifier"))))
     for c in cruds:
         for m in c.get("methods", []) or []:
             if m.get("methodType") == "GROOVY" and m.get("script"):
-                sources.append(("crud %r method %r" % (c.get("alias"), m.get("methodName")), m.get("script") or ""))
-    for label, body in sources:
+                sources.append(("crud %r method %r" % (c.get("alias"), m.get("methodName")), m.get("script") or "",
+                                ("CRUD", c.get("alias"))))
+    for label, body, owner in sources:
         seen = set()
         for mt in _CRUD_CALL_RE.finditer(body):
             alias, method = mt.group(1), mt.group(2)
+            refemit.emit("_check_crud_method_refs", owner[0], owner[1], "CRUD", alias, alias in methods_by_alias,
+                         literal=True)
             if alias not in methods_by_alias:
                 continue  # static / unknown crud — not enumerable here
             if method in methods_by_alias[alias] or method in _DEFAULT_CRUD_METHODS:
@@ -4858,6 +5027,9 @@ def _check_schedulers(p, r):
     for s in p.rep.get("schedulers", []) or []:
         nm = s.get("name") or s.get("identifier")
         pid = s.get("predicateIdentifier")
+        refemit.emit("_check_schedulers", "SCHEDULER", s.get("identifier"), "RULE", pid, pid in types)
+        refemit.emit("_check_schedulers", "SCHEDULER", s.get("identifier"), "RULE", s.get("actionRuleIdentifier"),
+                     s.get("actionRuleIdentifier") in types)
         if not _blank(pid):
             if pid not in types:
                 r.warn("scheduler %r predicateIdentifier %s does not exist in rules[]. (12 §3.2)" % (nm, pid))
@@ -4935,10 +5107,13 @@ def _check_field_rule_refs(p, r):
     → a PREDICATE; `validationRule` → a VALIDATION_RULE; `defaultValueRuleIdentifier` (rule-mode default) → an
     EXECUTION_RULE. WARN (matches the existing dangling-ref convention; the page still renders). Skips null/'null'."""
     types = _rule_types(p)
+    owners = refemit.page_owners(p.root_content) if refemit.active() else {}
+    current = {"page": None}
 
     def check(field, key, rid, want):
         if not (rid and isinstance(rid, str) and rid != "null"):
             return
+        refemit.emit("_check_field_rule_refs", "PAGE", current["page"], "RULE", rid, rid in types)
         if rid not in types:
             r.warn("field %r %s %s does not exist in rules[] — the guard/validation/default silently never fires. "
                    "(02-form-controls-reference.md / 08-groovy-rules-and-context.md)" % (field, key, rid))
@@ -4947,6 +5122,7 @@ def _check_field_rule_refs(p, r):
                    % (field, key, rid, types[rid], want))
 
     for n, pn, st in _iter_control_settings(p):
+        current["page"] = owners.get(id(n))
         field = st.get("fieldExpression") or st.get("name") or n.get("name")
         for k in _PREDICATE_REF_KEYS:
             check(field, k, st.get(k), "PREDICATE")
@@ -4962,6 +5138,7 @@ def _check_table_fetch_rules(p, r):
     """A `crud.table`/`crud.tree`/`process.table` `findRuleIdentifier`/`fetchRuleIdentifier` (in `properties.model`)
     must resolve to a real rule — a dangling one means the table/tree can't fetch its rows and renders empty. ERROR."""
     rule_ids = set(_rule_types(p))
+    owners = refemit.page_owners(p.root_content) if refemit.active() else {}
     for n, _pp, _pt in core.iter_nodes(p.root_content):
         if n.get("pluginName") not in ("crud.table.plugin", "crud.tree.plugin", "process.table.pluin"):
             continue
@@ -4976,6 +5153,7 @@ def _check_table_fetch_rules(p, r):
             continue
         for k in ("findRuleIdentifier", "fetchRuleIdentifier"):
             rid = md.get(k)
+            refemit.emit("_check_table_fetch_rules", "PAGE", owners.get(id(n)), "RULE", rid, rid in rule_ids)
             if rid and isinstance(rid, str) and rid != "null" and rid not in rule_ids:
                 r.err("%s %r %s %s does not exist in rules[] — the table/tree can't fetch its rows (renders empty). "
                       "(04-crud-table-plugin.md / 05-crud-tree-and-process-table.md)"
@@ -5153,13 +5331,19 @@ def _check_templates(p, r):
                     r.warn("mailTemplate %r %s placeholder {{%s}} has a non-word char / surrounding space — it is never substituted. (15)" % (m.get("alias"), fld, inner))
     mail_aliases = {m.get("alias") for m in mails if isinstance(m.get("alias"), str)} | _AUTO_MAIL_ALIASES
     pdf_aliases = {t.get("alias") for t in pdfs if isinstance(t.get("alias"), str)}
-    sources = [("rule %r" % rl.get("name"), (rl.get("rule") or {}).get("ruleScriptStr", "") if isinstance(rl.get("rule"), dict) else "")
+    sources = [("rule %r" % rl.get("name"), (rl.get("rule") or {}).get("ruleScriptStr", "") if isinstance(rl.get("rule"), dict) else "",
+                rl.get("identifier"))
                for rl in _list_of(rep, "rules") if isinstance(rl, dict)]
-    for label, body in sources:
+    for label, body, rule_id in sources:
         for mt in _PDF_GET_RE.finditer(body or ""):
+            refemit.emit("_check_templates", "RULE", rule_id, "PDF_TEMPLATE", mt.group(1), mt.group(1) in pdf_aliases,
+                         literal=True)
             if mt.group(1) not in pdf_aliases:
                 r.warn("%s references service.report.pdf.get.%s but no PDF template has that alias. (15 §4.8)" % (label, mt.group(1)))
         for mt in _MAIL_ALIAS_RE.finditer(body or ""):
+            if mt.group(1) not in _AUTO_MAIL_ALIASES:
+                refemit.emit("_check_templates", "RULE", rule_id, "MAIL_TEMPLATE", mt.group(1),
+                             mt.group(1) in mail_aliases, literal=True)
             if mt.group(1) not in mail_aliases:
                 r.warn("%s references mail alias %s but no mail template has it. (15 §4.8)" % (label, mt.group(1)))
 
@@ -5581,11 +5765,16 @@ def _check_table_action_refs(p, r):
     blank predicateIdentifier → WARN (fail-closed: never shown, cannot execute)."""
     rule_ids = set(_rule_types(p))
     fg_ids = {f.get("identifier") for f in p.rep.get("formGroups", []) or []}
+    owners = refemit.page_owners(p.root_content) if refemit.active() else {}
     for n, pn, md in _iter_table_models(p):
         nm = n.get("name")
+        page = owners.get(id(n))
         if pn in ("crud.table.plugin", "crud.tree.plugin"):
             for g, a in _actions(md, "createActions", "editActions"):
                 fgi = a.get("formGroupIdentifier")
+                refemit.emit("_check_table_action_refs", "PAGE", page, "FORM_GROUP", fgi, fgi in fg_ids)
+                for rk in ("onBeforeStartRuleIdentifier", "onBeforeCompleteRuleIdentifier", "predicateIdentifier"):
+                    refemit.emit("_check_table_action_refs", "PAGE", page, "RULE", a.get(rk), a.get(rk) in rule_ids)
                 if fgi and isinstance(fgi, str) and fgi.strip() and fgi not in fg_ids:
                     r.err("%s %r %s action %r formGroupIdentifier %s resolves to no formGroup — the button opens nothing. (06-form-groups-and-mapping.md)"
                           % (pn, nm, g, a.get("id"), fgi))
@@ -6223,10 +6412,12 @@ def _check_process_table_workflow_exists(p, r):
     valid = {w.get("identifier") for w in p.rep.get("workflows", []) or []}
     if not valid:
         return
+    owners = refemit.page_owners(p.root_content) if refemit.active() else {}
     for n, pn, md in _iter_table_models(p):
         if pn not in ("process.table.pluin", "process.table.plugin"):
             continue
         wf = md.get("workflowIdentifier")
+        refemit.emit("_check_process_table_workflow_exists", "PAGE", owners.get(id(n)), "WORKFLOW", wf, wf in valid)
         if wf and wf not in valid:
             r.warn("process.table %r binds workflowIdentifier %r not in rep.workflows[] — the worklist renders EMPTY "
                    "(stale template leftover; that workflow was never imported). Point it at an existing workflow or "
@@ -6336,12 +6527,16 @@ def _check_callactivity_resolves(p, r):
     proc_keys = set()
     key_re = re.compile(r'<(?:\w+:)?process\s+[^>]*\bid="([^"]+)"')
     call_re = re.compile(r'<(?:\w+:)?callActivity\b[^>]*\bcalledElement="([^"]+)"')
+    workflow_of_key = {}
     for w in p.rep.get("workflows", []) or []:
         for m in key_re.finditer(w.get("bpmnContent") or ""):
             proc_keys.add(m.group(1))
+            workflow_of_key.setdefault(m.group(1), w.get("identifier"))
     for w in p.rep.get("workflows", []) or []:
         for m in call_re.finditer(w.get("bpmnContent") or ""):
             called = m.group(1)
+            refemit.emit("_check_callactivity_resolves", "WORKFLOW", w.get("identifier"), "WORKFLOW",
+                         workflow_of_key.get(called, called), called in proc_keys)
             if called not in proc_keys:
                 r.warn("workflow %r callActivity calledElement=%r matches no workflow process key (`<process id=...>`) "
                        "in this project — the SAR/sub-process won't start at runtime. Add the called workflow or fix "
@@ -6692,7 +6887,7 @@ def _check_rule_workflow_start_targets(p, r):
     # Both sources, because a CRUD GROOVY method is a first-class caller of start() and its body lives in
     # dynamic-cruds.json - the hidden rule it delegates to is absent from rep-objects.rules[] in a hand-built archive
     # (a platform export carries it, with the same body).
-    bodies = [(where, body, rule_type) for where, body, rule_type, _access, _is_method in _groovy_bodies(p)]
+    bodies = [(b[0], b[1], b[2], getattr(b, "owner", (None, None))) for b in _groovy_bodies(p)]
     if not bodies:
         return
     rep = p.rep
@@ -6713,10 +6908,14 @@ def _check_rule_workflow_start_targets(p, r):
     # identifier being a literal: doc 16's own example holds it in a variable, and a predicate that starts a
     # process is refused at runtime whether or not the target is knowable here.
     any_call_re = re.compile(r"service\.workflow\.start\s*\(")
-    for where, body, rule_type in bodies:
+    for where, body, rule_type, owner in bodies:
         # Comments out first: a parked-out call is not a defect, and flagging one would make `validate`
         # unusable as the reimport gate tools/README.md sells it as.
         body = _strip_groovy_comments(body)
+        for _quote, target in call_re.findall(body):
+            if "$" not in target:
+                refemit.emit("_check_rule_workflow_start_targets", owner[0], owner[1], "WORKFLOW", target,
+                             target in deployed_by_id, literal=True)
         if not any_call_re.search(body):
             continue
         if rule_type in ("PREDICATE", "VALIDATION_RULE"):
@@ -6794,6 +6993,24 @@ class _Body(tuple):
     method_ref = None
 
 
+def _emit_rule_calls(p):
+    """`service.rule("Name")` with a literal name in every Groovy body -> the rule of that name (the platform finds a
+    rule by its exact name; the object graph compares names without case and outer blanks). Written only with
+    --emit-references; the call graph's own checks report what is wrong."""
+    by_name = {}
+    for rule in p.rep.get("rules", []) or []:
+        if isinstance(rule, dict) and isinstance(rule.get("name"), str):
+            by_name.setdefault(rule["name"].strip().lower(), rule.get("identifier"))
+    for body in _groovy_bodies(p):
+        owner = getattr(body, "owner", (None, None))
+        for _quote, name in _RULE_CALL_RE.findall(_strip_groovy_comments(body[1])):
+            if "$" in name:
+                continue
+            target = by_name.get(name.strip().lower())
+            refemit.emit("_literal_callees", owner[0], owner[1], "RULE", target or name, target is not None,
+                         literal=True)
+
+
 def _groovy_bodies(p):
     """Every Groovy body the export carries, as (where, body, rule_type, access, is_method): the rules in
     `rep-objects.rules[]` and the GROOVY methods of the dynamic CRUDs.
@@ -6811,6 +7028,7 @@ def _groovy_bodies(p):
             body = _Body(("rule %r" % rule.get("name"), rr["ruleScriptStr"], rule.get("ruleType"),
                           rule.get("access"), False))
             body.rule_name = rule.get("name")
+            body.owner = ("RULE", rule.get("identifier"))
             bodies.append(body)
     _by_alias, cruds = _dynamic_crud_methods(p)
     for crud in cruds:
@@ -6820,6 +7038,7 @@ def _groovy_bodies(p):
                 body = _Body(("crud %r method %r" % (crud.get("alias"), m.get("methodName")),
                               m["script"], "EXECUTION_RULE", access, True))
                 body.method_ref = (crud.get("alias"), m.get("methodName"))
+                body.owner = ("CRUD", crud.get("alias"))
                 bodies.append(body)
     return bodies
 
@@ -8185,10 +8404,13 @@ def _check_workflow_refs(p, r):
     ctx_ids = {c.get("identifier") for c in p.rep.get("contexts", []) or []}
     fg_ids = {f.get("identifier") for f in p.rep.get("formGroups", []) or []}
 
+    current = {"workflow": None}
+
     def chk_rule(wf, rid, kind, allowed):
         rid = (rid or "").strip()
         if not rid or rid == "null":
             return
+        refemit.emit("_check_workflow_refs", "WORKFLOW", current["workflow"], "RULE", rid, rid in rule_ids)
         if rid not in rule_ids:
             r.warn("workflow %r %s %s resolves to no rule — the step silently does nothing. (07-workflows-and-tasks.md)" % (wf, kind, rid))
         elif allowed and types[rid] not in allowed:
@@ -8196,7 +8418,9 @@ def _check_workflow_refs(p, r):
 
     for wf in p.rep.get("workflows", []) or []:
         nm = wf.get("name")
+        current["workflow"] = wf.get("identifier")
         for ci in wf.get("contextIdentifiers", []) or []:
+            refemit.emit("_check_workflow_refs", "WORKFLOW", wf.get("identifier"), "CONTEXT", ci, ci in ctx_ids)
             if ci and ci not in ctx_ids:
                 r.warn("workflow %r contextIdentifier %s resolves to no context. (07)" % (nm, ci))
         xml = wf.get("bpmnContent") or ""
@@ -8237,6 +8461,7 @@ def _check_workflow_refs(p, r):
         blob = html.unescape(xml).replace('\\"', '"')
         for m in re.finditer(r'"formGroupIdentifier"\s*:\s*"([^"]+)"', blob):
             fgi = m.group(1)
+            refemit.emit("_check_workflow_refs", "WORKFLOW", wf.get("identifier"), "FORM_GROUP", fgi, fgi in fg_ids)
             if fgi and fgi != "null" and fgi not in fg_ids:
                 r.warn("workflow %r userTask formGroupIdentifier %s resolves to no formGroup — the task opens no form. (07)" % (nm, fgi))
         for key, allowed in (("predicateIdentifier", {"PREDICATE"}),
@@ -8251,7 +8476,9 @@ def _check_workflow_refs(p, r):
 
 def _check_tabs(p, r):
     """Each `nct.tab.plugin` tabModel `items[].id` must equal a child `nct.parsis.plugin` identifier — the identity
-    (not order) picks the tab's content, so an id with no matching parsis is a silently empty tab. WARN."""
+    (not order) picks the tab's content, so an id with no matching parsis is a silently empty tab. WARN.
+    A tab with NO id is an ERROR: the platform invents a new id at every read, so the tab never opens, its blocks are
+    never shown, and the first Save in the tab editor deletes them."""
     for n, _pp, _pt in core.iter_nodes(p.root_content):
         if n.get("pluginName") != "nct.tab.plugin":
             continue
@@ -8264,10 +8491,37 @@ def _check_tabs(p, r):
         except json.JSONDecodeError:
             continue
         parsis = {c.get("identifier") for c in (n.get("children") or []) if c.get("pluginName") == "nct.parsis.plugin"}
-        for it in items:
+        for i, it in enumerate(items):
             tid = it.get("id") if isinstance(it, dict) else None
-            if tid and tid not in parsis:
+            if not (isinstance(tid, str) and tid.strip()):
+                r.err("tab plugin %r item %d has no id — the platform makes up a new one at every read: the tab never "
+                      "opens, its blocks are not shown and the first Save in the tab editor deletes them. Give it the "
+                      "identifier of its child nct.parsis.plugin. (14 §tabs)" % (n.get("name"), i + 1))
+            elif tid not in parsis:
                 r.warn("tab plugin %r item id %s has no child nct.parsis.plugin with that identifier — the tab renders empty. (14 §tabs)" % (n.get("name"), tid))
+
+
+def _check_menu_uuids(p, r):
+    """Every entry of the left navigation that renders (the shared `Nct left nav` node) needs its own `uuid`: the menu
+    editor and the tools find an entry by it, so an entry without one cannot be edited, moved or removed. ERROR."""
+    from . import quicklink_cmds  # local, as everywhere here: the module-level namespace does not carry it
+    nav = quicklink_cmds._shared_left_nav_node(p)
+    if nav is None:
+        return
+
+    def walk(items, where):
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            label = it.get("name") or (it.get("linkModel") or {}).get("name") or "?"
+            uid = it.get("uuid")
+            if not (isinstance(uid, str) and uid.strip()):
+                r.err("left navigation entry %r%s has no uuid — the menu editor and the tools find an entry by it: "
+                      "it cannot be edited, moved or removed. Give every entry its own uuid. (14 §menu)"
+                      % (label, where))
+            walk(it.get("children"), " (under %r)" % label)
+
+    walk(quicklink_cmds._pages_model(quicklink_cmds._read_model_groups(nav)), "")
 
 
 def _check_chart_bindings(p, r):
@@ -8718,8 +8972,8 @@ def _check_admin_base_pages(p, r):
     Sources, Queries, Contexts, Workflows, Schedulers, Roles, Users, Database, Business Logic, …). Removing them
     breaks `/settings`, the form-group `?group=` landing, template management, etc. The builder must ADD pages,
     never delete the base skeleton. ERROR on a missing REQUIRED admin alias; WARN on a missing SOFT one."""
-    if p.is_stand_in(core.F_BRANCHES):
-        return  # the archive carries no pages: the import leaves the target's own, console included, as they are
+    if p.is_stand_in(core.F_BRANCHES) or p.package is not None:
+        return  # no pages in the archive, or a package's only: the target's own, console included, stay as they are
     aliases = {n.get("alias") for n, _pp, _pt in core.iter_nodes(p.root_content)
                if n.get("pluginName") == "siteMapPage" and n.get("alias")}
     missing_req = sorted(_ADMIN_BASE_ALIASES_REQUIRED - aliases)
@@ -8808,18 +9062,31 @@ def _check_localized_maps_distinct(p, r):
 
 
 def _check_quicklinks(p, r):
-    """A left-nav quick link whose internal `linkModel.identifier` resolves to no `siteMapPage` is a dead link. WARN."""
+    """A left-nav quick link whose internal `linkModel.identifier` resolves to no `siteMapPage` is a dead link; one at the top level of
+    the menu that renders, outside every section, is shown to nobody. WARN."""
     from . import quicklink_cmds
     smp = {n.get("identifier") for n, _pp, _pt in core.iter_nodes(p.root_content) if n.get("pluginName") == "siteMapPage"}
     nav_nodes = list(quicklink_cmds._iter_left_nav_nodes(p.root_content))
     shared = quicklink_cmds._shared_left_nav_node(p)
+    if p.package is not None:
+        nav_nodes = []  # a package's menu is the shared one; the copies on its pages are dead and lead elsewhere
     if shared is not None:
         nav_nodes.append(shared)
     seen = set()
+    owners = refemit.page_owners(p.root_content) if refemit.active() else {}
+    page_keys = refemit.pages_by_key(p.root_content) if refemit.active() else {}
+    current = {"nav": None}
 
     def collect(items):
         for it in items or []:
             info = quicklink_cmds._link_target(it)
+            # with the shared menu present, a page's own copy of the menu is dead data (the page renders the shared
+            # one): its links are no references
+            if info and info[0] and info[1] and isinstance(it, dict) and (shared is None or current["nav"] is shared):
+                origin = ("NAV_ENTRY", "Nct left nav:%s" % it.get("uuid")) if current["nav"] is shared and it.get("uuid") \
+                    else ("PAGE", owners.get(id(current["nav"])))
+                refemit.emit("_check_quicklinks", origin[0], origin[1], "PAGE", page_keys.get(info[1], info[1]),
+                             info[1] in smp)
             if info and info[0] and info[1] and info[1] not in smp and info[1] not in seen:
                 seen.add(info[1])
                 nm = it.get("name") if isinstance(it, dict) else "?"
@@ -8827,7 +9094,12 @@ def _check_quicklinks(p, r):
             collect(it.get("children") if isinstance(it, dict) else None)
 
     for nav in nav_nodes:
+        current["nav"] = nav
         collect(quicklink_cmds._pages_model(quicklink_cmds._read_model_groups(nav)))
+    for it in quicklink_cmds._pages_model(quicklink_cmds._read_model_groups(shared)) if shared is not None else []:
+        if isinstance(it, dict) and quicklink_cmds._link_target(it) and not it.get("children"):
+            r.warn("left-nav quick link %r stands outside a section — the top level of the menu holds sections only, so nobody "
+                   "sees it. Add it with `quicklink add --group <section>`. (17)" % (it.get("name") or "?"))
 
 
 _PARAM_DECL_RE = re.compile(r"\{\s*name\s*:\s*['\"]([^'\"]+)['\"]")

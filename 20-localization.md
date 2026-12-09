@@ -414,23 +414,37 @@ There is no toolkit command for it.
 L3 above is the *data*; this is the *form control* that writes it. A text/textarea/dropdown/… control reads &
 writes per-locale values into `localize[fieldExpression][locale]` **only** when its settings carry
 `"localized": true` (UI label "Localized" / "Store localized values for this field"). Three prerequisites, **all required**, or the
-control silently reads/writes the base column → one language shows on every locale tab:
+control silently reads/writes the base column → it is an ordinary one-language field:
 
 1. **The field:** add `"localized": true` to `properties.settings.stringValue`. (Nothing else changes: a
    localized "Name" field is ordinary text-field settings **plus** that one flag.)
-2. **The form:** `multiLanguage: true` on the form (`rep-objects.json → forms[]`) — renders the flag-tab
-   locale switcher; the single input rebinds to the
-   selected locale.
+2. **The form:** `multiLanguage: true` on the form (`rep-objects.json → forms[]`) — turns every `localized` field of
+   it into a field with one value per project language (below).
 3. **The CRUD + tenant:** the CRUD has a `localizationField` jsonb (L3 above) and the tenant
    has >1 locale.
 
-**Write behaviour:** editing in the **default** locale
-writes both `localize[field][defaultLocale]` **and** the base column; a non-default locale writes only that
-locale's slot; on read: current-locale value → (if missing & not default) auto-translate-from-default *and
-persist* → base-column fallback.
+**How the screen behaves (what an acceptance test drives).** The form has **no language switch**. A localized field
+shows ONE language — the viewer's (session) language when the project has it, else the default — and falls back to the
+default language's text while the viewer's is empty; a small half-transparent badge in the field names that language
+and how many languages are filled (the control's `showLanguageBadge: false` hides it, [02](02-form-controls-reference.md)).
+The field cannot be typed into: a click (or Enter/Space on it) opens a **languages panel** next to
+it with the same field once per project language, the default first, and **Save** / **Cancel** (Esc cancels;
+Ctrl/Cmd+Enter, or Enter in a one-line input, saves). Save applies the values to the form — the record is saved by the
+form's own submit, as always. For a **text** field (a `java.lang.String` value — not a dropdown, autocomplete or tree
+pick), a value entered in one language machine-translates into the languages still empty (marked "machine translation"
+until edited); a text a language already had, or one the user typed or cleared, is never overwritten; the panel also
+has "Translate the empty ones". A test that fills a localized field therefore: clicks the field, fills the row of each
+language it cares about (or one, and waits for the others to fill), clicks Save, then submits the form. Hooks: the
+panel is the `role="dialog"` element that opens next to the field; each language's row carries
+`data-language="<locale>"` (`hy_AM`); a row being machine-translated is read-only until its text lands, so a fill that
+waits for an editable input never races the translation.
+
+**Write behaviour (unchanged data):** the default language writes both `localize[field][defaultLocale]` **and** the
+base column; another language writes only its slot. Nothing is translated on read — a language with no value reads as
+empty in the panel and as the default language's text on the form.
 
 > **Observed failure.** A form was already `multiLanguage:true`, but its "Name" field lacked `localized:true`,
-> so every locale tab showed the same value — the base-locale column `<entity>.name`. Fix = add
+> so it stayed an ordinary one-language field over the base column `<entity>.name`. Fix = add
 > `"localized":true` to that one field's settings. A localized CRUD also wants its **dropdowns** on
 > `toSelectOptionsLocalized` ([02](02-form-controls-reference.md) §4a) so the picker shows the viewer-locale label.
 
@@ -446,9 +460,10 @@ persist* → base-column fallback.
 - **Render consumers** (CRUD table, CRUD tree, process table, List form control) read
   `row["localize"][field][locale]`, nested fallback, then the raw field. (Enum projection takes priority over value
   localization in table columns — [04](04-crud-table-plugin.md).)
-- **Forms** read/write per the current form locale. A control stores localized values only when the **form** is
-  `multiLanguage` **and** the **control** is `localized`.
-  Current form locale = session locale → project default locale → first project locale.
+- **Forms** show a localized field in the viewer's language and edit every language in the field's languages panel
+  (above). A control stores localized values only when the **form** is `multiLanguage` **and** the **control** is
+  `localized`.
+  Shown language = session locale (exactly, or by language) → project default locale → first project locale.
   Write-back sets `localize[field][locale]`; GLOBAL/CONTEXT-scope fields use `attrs.__localize__[field][locale]` instead;
   missing locales are auto-translated on change.
 - **Groovy rules** get the locale of the calling session, set before each rule runs.

@@ -261,7 +261,7 @@ The **field value** (runtime data, NOT config) is the `ObjectNode` written to th
 | `between` | Boolean | Range mode: renders one input → two-calendar picker; submits `"from - to"`. Always offered for this control. | null (false) |
 | `betweenMapping` | object | Upper-bound ("to") target; used only when `between`. Type/pattern shared from primary. | null |
 | `jsonNodeExpression` / `jsonNodeValueType` | String | JSON path + value FQN when `dataClass` is `ObjectNode`. | null |
-| _shared base_ | — | All remaining keys come from the base form-control settings and behave identically across every form control: `prohibitedPredicateIdentifier`/`alwaysProhibited`, `alwaysMandatory`/`mandatoryPredicateIdentifier`/`mandatoryValidationMessages`, `conditionalValidations`, `eventComponentMappings`, `localized`, `defaultValueEnabled`/`defaultValueStatic`/`defaultValue`/`defaultValueLocalized`/`defaultValueRuleIdentifier`, `enumValues`/`enumFieldNames`/`enumName` (unused for dates). Documented once in the shared form-control base section. | see base |
+| _shared base_ | — | All remaining keys come from the base form-control settings and behave identically across every form control: `prohibitedPredicateIdentifier`/`alwaysProhibited`, `alwaysMandatory`/`mandatoryPredicateIdentifier`/`mandatoryValidationMessages`, `conditionalValidations`, `eventComponentMappings`, `localized`/`showLanguageBadge`, `defaultValueEnabled`/`defaultValueStatic`/`defaultValue`/`defaultValueLocalized`/`defaultValueRuleIdentifier`, `enumValues`/`enumFieldNames`/`enumName` (unused for dates). Documented once in the shared form-control base section. | see base |
 - **Editor / settings panel:** No editor; config is edited in the right-hand **Form-Control settings panel**, which shows a single autocomplete field for `dateFormat` (autosaves) rendering a categorized picker — captions "Date formats"/"Date & time formats", filtered by `dataClass` (`LocalDate`→date-only, `LocalDateTime`→date-time, `Instant`→all) — plus the standard shared config accordion (Prohibited / Mandatory / Default value / Conditional validation / Event mappings / Between). Between is always available. In filter usage it swaps to the filter-control variant of the panel. The control exposes `pattern`, `showTimePicker`, `between` to the JS. Textual tokens (`MMMM`/`MMM`) render in **English** here, not the session locale: the same formatter also PARSES what the picker wrote, and the JS hard-codes English month names. (Table columns only format, so they use the viewer's locale.)
 - **See also / source:** [02-form-controls-reference.md §5](02-form-controls-reference.md) (field table + range-mode + `dateFormat`/`dataClass` gotcha — already field-level complete)
 
@@ -541,7 +541,7 @@ Enum-bound mode replaces `ruleIdentifier` with `enumName` + `enumValues` (`{CONS
 | `contextIdentifier` / `crudAlias` / `fieldExpression` | String | Bound context/CRUD id, CRUD alias, and dot-path field expression. | null |
 | `dataClass` | String | Bound value type FQN (`java.lang.String`, `…Integer`, `ObjectNode`, or an enum FQN / `dynamic.<Enum>`). | null |
 | `name` / `filterKey` | String | Control caption; filter-map key (filter-form mode). | null |
-| _shared base (all form controls, see doc 25/02):_ `alwaysMandatory`, `mandatoryPredicateIdentifier`, `mandatoryValidationMessages`, `conditionalValidations`, `eventComponentMappings` (this control fires `change`), `alwaysProhibited`, `prohibitedPredicateIdentifier`, `localized`, `defaultValueEnabled`/`defaultValueStatic`/`defaultValue`/`defaultValueLocalized`/`defaultValueRuleIdentifier`, `between`/`betweenMapping`, `jsonNodeExpression`/`jsonNodeValueType` | mixed | Mandatory/validation/prohibition/events/default-value/between/JSON-path infra inherited from the base form-control settings. | null/[]/{} |
+| _shared base (all form controls, see doc 25/02):_ `alwaysMandatory`, `mandatoryPredicateIdentifier`, `mandatoryValidationMessages`, `conditionalValidations`, `eventComponentMappings` (this control fires `change`), `alwaysProhibited`, `prohibitedPredicateIdentifier`, `localized`/`showLanguageBadge`, `defaultValueEnabled`/`defaultValueStatic`/`defaultValue`/`defaultValueLocalized`/`defaultValueRuleIdentifier`, `between`/`betweenMapping`, `jsonNodeExpression`/`jsonNodeValueType` | mixed | Mandatory/validation/prohibition/events/default-value/between/JSON-path infra inherited from the base form-control settings. | null/[]/{} |
 
 - **Editor / settings panel:** No inline editor. The right-panel (a form, autosave-on-change) exposes: a **Rimm Rule** selector (EXECUTION rules, hidden when the bound field is enum) with a **Choices From CRUD** button that generates the choices rule and writes back `ruleIdentifier`+`key`+`displayName`; a **Rows in page** number field (browser hint 1..99, clamped on save — no range validator, to stay autosave-compatible); **Key**/**Display Name** as populated dropdowns when a rule preview or enum properties are available (else free-text fallback); an **"I want to search"** block (checkbox + source-CRUD field selector) that generates the LIKE methods + `RIMM_FILT` rule; and a **Show Nav** checkbox shown only for nav-candidate rules/enums. Binding to an enum field hides the Rule/Key/Search rows and drives Key/DisplayName from the enum's property names.
 - **See also / source:** [02-form-controls-reference.md](02-form-controls-reference.md) §3 (field-level table, enum mode, both JSON examples, HTML) · [03-generate-fields-from-crud.md](03-generate-fields-from-crud.md), [14-plugin-catalog-all.md](14-plugin-catalog-all.md)
@@ -585,6 +585,7 @@ Enum-bound mode replaces `ruleIdentifier` with `enumName` + `enumValues` (`{CONS
 | `prohibitedPredicateIdentifier` | String (UUID) | PREDICATE rule; `true` → control renders read-only label. Runs every render. | null |
 | `alwaysProhibited` | Boolean | Unconditional read-only, no executor round-trip. | null (false) |
 | `localized` | Boolean | Store per-locale (`localize[field][locale]` for CRUD, `attrs.__localize__[...]` for GLOBAL/CONTEXT). Needs multi-language form + (CRUD) a localization-enabled ObjectNode column. | null (false) |
+| `showLanguageBadge` | Boolean | Only with `localized`: the half-transparent badge in the field (shown language + filled count, `RU 2/3`); `false` hides it — the field still opens its languages panel on a click. | null (shown) |
 | `alwaysMandatory` | Boolean | Field always required. | null (false) |
 | `mandatoryValidationMessages` | `Map<String,String>` | Localized "required" messages (`locale → text`). | `{}` |
 | `mandatoryPredicateIdentifier` | String (UUID) | PREDICATE; `true` → conditionally mandatory (when not `alwaysMandatory`). | null |
@@ -632,6 +633,7 @@ Enum-bound mode replaces `ruleIdentifier` with `enumName` + `enumValues` (`{CONS
 | `dataClass` | String (FQN) | Value type — **`java.lang.String` or `com.fasterxml.jackson.databind.node.ObjectNode` only**; prohibited mode forces String | null |
 | `jsonNodeExpression` / `jsonNodeValueType` | String / FQN | For an `ObjectNode` field: nested JSON path + the value type at that path | null |
 | `localized` | Boolean | Store per locale (`localize[field][locale]` for CRUD; `attrs.__localize__[field][locale]` for GLOBAL/CONTEXT); needs a multi-language parent form (+ a localization-enabled column for CRUD) | null (false) |
+| `showLanguageBadge` | Boolean | Only with `localized`: the half-transparent badge in the field (shown language + filled count); `false` hides it, a click still opens the languages panel | null (shown) |
 | `alwaysProhibited` / `prohibitedPredicateIdentifier` | Boolean / UUID | Read-only unconditionally (no executor call) / via PREDICATE rule → renders the HTML label instead of the textarea | null |
 | `alwaysMandatory` / `mandatoryPredicateIdentifier` / `mandatoryValidationMessages` | Boolean / UUID / `Map<locale,String>` | Required always / by predicate; localized "required" messages | null / null / `{}` |
 | `conditionalValidations` | validation object[] | Predicate-driven validations with severity + localized messages | `[]` |
@@ -776,7 +778,7 @@ Enum-bound mode replaces `ruleIdentifier` with `enumName` + `enumValues` (`{CONS
   "hiddenConfigs": [
     { "predicateIdentifier": "<ruleUuid>", "contentIdentifiers": ["<contentUuid>", "..."] }
   ],
-  "multiLanguage": false,                                          // per-locale field values + language selector
+  "multiLanguage": false,                                          // per-locale field values, each localized field edited in its languages panel
   "allowDrafts":   false                                           // renders a "Drafts" dropdown button
 }
 ```
@@ -1299,7 +1301,10 @@ Nested column objects (shared with `crud.table.plugin`): `id`, `name` *(deprecat
       "needToBeSaved": false              // authoring flag; false in export
     }
   ],
-  "size": "SMALL"                         // "BIG" (default) | "SMALL"
+  "size": "SMALL",                        // "BIG" (default) | "SMALL"
+  "orientation": "VERTICAL",              // optional: "HORIZONTAL" (default) | "VERTICAL"
+  "side": "RIGHT",                        // optional, VERTICAL only: "LEFT" (default) | "RIGHT"
+  "navColumns": 4                         // optional, VERTICAL only: 2…4 grid columns of 12 (default 3)
 }
 ```
 When hand-authoring, prefer `localizedNames`; older exports carry captions only under `localizedMap.name`, and the platform reads `localizedNames` first, then the legacy map, then `name` — for max safety set both plus `name`.
@@ -1308,7 +1313,10 @@ When hand-authoring, prefer `localizedNames`; older exports carry captions only 
 |---|---|---|---|
 | `items` | array of tab items | The tabs; sorted by `order` at render. | `[]` |
 | `size` | enum | `"BIG"` (large icon-over-label tabs) or `"SMALL"` (compact `nav nav-tabs mb-3`). | `BIG` |
-| `items[].id` | String (UUID) | Tab id; MUST equal the `identifier` of the tab's child `nct.parsis.plugin`. Auto-generated if null. | random UUID |
+| `orientation` | enum | `"HORIZONTAL"` (strip above the content) or `"VERTICAL"` (a column beside it). Absent — every set written before the key — reads as `HORIZONTAL`. Vertical when a set has more than five tabs or long names. | `HORIZONTAL` |
+| `side` | enum | VERTICAL only: `"LEFT"` or `"RIGHT"` — which side the tab column sits on (on a phone the column becomes a sideways-scrolling strip above the content). | `LEFT` |
+| `navColumns` | int | VERTICAL only: width of the tab column in grid columns of 12, `2`…`4`; any other value reads as `3`. | `3` |
+| `items[].id` | String (UUID) | Tab id; **required**, MUST equal the `identifier` of the tab's child `nct.parsis.plugin`. A tab without one gets a new id at every read: it never opens, its blocks are not shown, and the first Save in the tab editor deletes them — `validate` refuses it, and so does a property write through the MCP tools. | — (required) |
 | `items[].name` | String | Plain fallback caption; editor stamps it from the default-locale localized value. | — |
 | `items[].order` | int | Tab position (ascending). | `0` |
 | `items[].iconClass` | String | Icon CSS class; when non-empty renders an `<i>` (BIG = block 1.5rem above label, SMALL = inline `me-1`). | — |
@@ -1322,6 +1330,7 @@ Other node `properties.*` (not in `tabModel`):
 | `showCard` | BOOLEAN | Wrap the whole tab set in `mb-3 card` and each tab body in `card-body`. | `false` |
 | `className` / `styleName` / `tagProperties` | STRING | Standard node styling passthrough. | `""` |
 | `roleAccess` | JSONB | Per-node role gating (see doc 01 "Access"). | — |
+| `extensionTabs` | JSON | Which tabs of the set an installed extension owns. **Written only by an extension's install ([39](39-extensions.md) §4a) — never author it, never copy it**: a hand-made one makes an uninstall remove the wrong tab. | — |
 - **Which tab opens — `?tab=` in the URL.** A link can name the tab it wants; the plugin resolves it in this order: **URL → session → first tab by `order`**.
   - `tab=<value>` applies to every tab set on the page that has a matching tab. `tab.<identifier of the nct.tab.plugin node>=<value>` addresses ONE tab set and wins over the plain form (use it when two tab sets share a page, e.g. one nested in another's pane).
   - `<value>` is the tab item's `id` (exact match) — or, failing that, its `name` or any `localizedNames` value, compared case-insensitively. **Prefer the id**: it survives a rename and a language switch, and a builder that mints ids deterministically can compute it (a generator writes `items[].id` once and uses the same value in its links).
@@ -1483,7 +1492,7 @@ Menu item (tree node — group **or** link):
 |---|---|---|---|
 | `order` | int | sort order among siblings | `0` |
 | `name` | String | display label (default locale) | — |
-| `uuid` | String (uuid) | this node's own id; must be unique in the tree | auto-generated UUID |
+| `uuid` | String (uuid) | this node's own id; **required** and unique in the tree — the menu editor and the tools find an entry by it, so an entry without one cannot be edited, moved or removed (`validate` and a property write through the MCP tools refuse it) | — (required) |
 | `parentUuid` | String (uuid) | uuid of enclosing group; omit/`null` for a top-level item (auto-set from the parent) | `null` |
 | `icon` | String | icon class: Pe-icon-7-stroke `pe-7s-*`, Linearicons `lnr-*`, or plain (`globe`) | `null` |
 | `heading` | boolean | `true` = non-clickable section heading | `false` |

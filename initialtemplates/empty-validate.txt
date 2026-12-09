@@ -4,7 +4,7 @@
 # DIFF AGAINST THIS FILE, do not chase a zero. These findings are the baseline's, not yours:
 # every WARNING below and the single ERROR are present before you author a byte. What matters is a NEW
 # line appearing after your edit. (The ERROR is locale-conditional: it disappears on a single-locale tenant.)
-validate: base
+validate: zibil
 
 WARNINGS (13):
   ! query 'Countries' references sourceIdentifier b814d61d-84b6-4611-99b3-914e0ca067db not in sources[] (ok if platform-internal)

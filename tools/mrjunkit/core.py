@@ -40,6 +40,9 @@ F_DATA_AUDIT = "data-audit-logs.json"
 F_RIMM_DATA = "rimm-data.json"
 # Every branch's GLOBAL header actions and footer popups, by branch name (doc 37) — written with the pages.
 F_SITE_CHROME = "site-chrome.json"
+# The project's installed extensions (doc 00 §14, doc 39) and the packages of their versions.
+F_EXTENSIONS = "extensions.json"
+D_EXTENSION_PACKAGES = "extension-packages"
 
 # The rep-objects.json collections, for READING: identifier maps, shape checks, counts.
 # Every key is OPTIONAL (doc 00 §6): an export writes the keys of the parts its author ticked and leaves the
@@ -64,6 +67,7 @@ REP_COLLECTIONS = [
 # mirrors those rules, so a part it reports as not carried is one the Import dialog draws "Not in this file".
 ARCHIVE_PARTS = (
     ("Content", "Pages, forms and rules", ()),
+    ("Content", "Installed extensions", ("Pages, forms and rules",)),
     ("Content", "Mail and PDF templates", ()),
     ("Content", "Roles and access", ()),
     ("Content", "Public API endpoints", ()),
@@ -81,8 +85,8 @@ ARCHIVE_PARTS = (
 # The entries an export leaves out with their part, and the part — for the message of a command that needs one.
 _PART_OF_ENTRY = {F_BRANCHES: "its pages (Pages, forms and rules)", F_DB_DUMP: "its database (Database)"}
 # The parts only a REPORT project has: a project of any other kind is offered the five others alone.
-REPORT_ONLY_PARTS = ("Public API endpoints", "Schedulers", "Workflows", "Version history", "Deployment",
-                     "Processes", "Process audit log", "Database", "Data change history")
+REPORT_ONLY_PARTS = ("Installed extensions", "Public API endpoints", "Schedulers", "Workflows", "Version history",
+                     "Deployment", "Processes", "Process audit log", "Database", "Data change history")
 
 
 def _rep_list(rep, key):
@@ -143,6 +147,13 @@ def archive_parts(p):
     found = {}
     mail, pdf = _rep_list(rep, "mailTemplates"), _rep_list(rep, "pdfTemplates")
     found["Pages, forms and rules"] = (has(F_BRANCHES), None, F_BRANCHES)
+    extensions = document(F_EXTENSIONS)
+    if extensions is not None and not isinstance(extensions, dict):
+        unreadable.append(F_EXTENSIONS)
+        extensions = None
+    installations = extensions.get("installations") if isinstance(extensions, dict) else None
+    found["Installed extensions"] = (isinstance(extensions, dict),
+                                     len(installations) if isinstance(installations, list) else 0, F_EXTENSIONS)
     found["Mail and PDF templates"] = (mail is not None or pdf is not None, len(mail or []) + len(pdf or []),
                                        "rep-objects mailTemplates / pdfTemplates")
     for label, key in (("Roles and access", "roleGroups"), ("Public API endpoints", "apiExposures"),
@@ -624,6 +635,8 @@ class Project:
         self._cache = {}
         self._dirty = set()
         self._stand_ins = set()
+        # set for the payload of a `.dext`: {"sources": ids of the data sources its manifest asks the target for}
+        self.package = None
 
     def path(self, name):
         return os.path.join(self.root, name)
