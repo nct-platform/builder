@@ -359,7 +359,7 @@ Actions use **the same shape** (action shape) as the CRUD table (see
 | `onBeforeStartRuleIdentifier` | String | Optional rule before showing the form / start. |
 | `onBeforeCompleteRuleIdentifier` | String | Optional rule before the CRUD operation. |
 | `submitForm` | Boolean | Non-direct: whether to submit the form on the action's button. `null` = `true`. |
-| `formInModal` | Boolean | Non-direct: `true` → the form opens in a DIALOG over the tree; submit refreshes the tree in place instead of navigating back. `null`=`false`. |
+| `formInModal` | Boolean | Non-direct: `true` → the form opens in a DIALOG over the tree; submit refreshes the tree in place instead of navigating back. `null`=`false`. Authors get «Open as page» in the dialog's header ([04](04-crud-table-plugin.md)). |
 | `modalWidth` | String | Width of that dialog — any CSS length (`"90%"`, `"400px"`). Blank → `80%`. Only read when `formInModal:true`. |
 
 > The dialog behaves exactly as for the CRUD table — the form's breadcrumb buttons move to the bottom of the
@@ -931,7 +931,7 @@ the key differences:
 | `completeUserTask` | String `"on"`/`"off"` | Whether to complete the user-task. Completes anything NOT equal to `"off"` (default = complete). Field. | not in CRUD |
 | `icon` | String | Icon. | same |
 | `submitForm` | Boolean | Whether to submit the form. `null`=`true`. | same |
-| `formInModal` | Boolean | Non-direct: `true` → the form opens in a DIALOG over the process table; submit refreshes the table in place. `null`=`false`. **Boolean here, unlike `direct`.** | same field name/semantics as CRUD |
+| `formInModal` | Boolean | Non-direct: `true` → the form opens in a DIALOG over the process table; submit refreshes the table in place. `null`=`false`. **Boolean here, unlike `direct`.** Authors get «Open as page» in the dialog's header ([04](04-crud-table-plugin.md)). | same field name/semantics as CRUD |
 | `modalWidth` | String | Width of that dialog — any CSS length (`"90%"`, `"400px"`). Blank → `80%`. | same |
 
 > `formInModal` works on BOTH process-table sets — the per-row/global actions above and the

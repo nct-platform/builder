@@ -518,7 +518,7 @@ Fields of a single action:
 | `completeUserTask` | `"on"`/`"off"` | whether to complete the task after the action | no | `"on"` (null is normalized to `"on"`; anything other than `"off"` completes) |
 | `icon` | string | icon CSS class (e.g. `pe-7s-album`, `pe-7s-pen`, `pe-7s-check`) | no | `null` |
 | `submitForm` | boolean | for non-direct: whether to submit the form (validation+persist+complete-rule) or only run the rules. null → true | no | `null`→`true` |
-| `formInModal` | boolean | for non-direct: `true` → the Process Table opens this action's form in a DIALOG over the table and a successful submit refreshes the table in place; `null`/`false` → navigate to the form group's page. **A boolean here, NOT `"on"`/`"off"`** — same shape as `submitForm`. | no | `null`→`false` |
+| `formInModal` | boolean | for non-direct: `true` → the Process Table opens this action's form in a DIALOG over the table and a successful submit refreshes the table in place; `null`/`false` → navigate to the form group's page. **A boolean here, NOT `"on"`/`"off"`** — same shape as `submitForm`. Authors get «Open as page» in the dialog's header ([04](04-crud-table-plugin.md)). | no | `null`→`false` |
 | `modalWidth` | string | width of that dialog — any CSS length (`"90%"`, `"400px"`), applied as `max-width`. Blank → `80%`. Only read when `formInModal:true` | no | `null`→`80%` |
 | `taskId` | string | runtime field (usually `null` in a definition) | no | `null` |
 | `orInitLocalizedNames` / `orInitLocalizedButtonNames` | map | mirrors of `localizedNames`/`localizedButtonNames`, added at serialization time; serialized, ignored on read as a lazy-init artifact | no | — |

@@ -445,7 +445,7 @@ This is a **dedicated** shape, distinct from the workflow action from
 | `onBeforeStartRuleIdentifier` | String (UUID) | EXECUTION rule before opening the form / before the direct operation. | no | `null` |
 | `onBeforeCompleteRuleIdentifier` | String (UUID) | EXECUTION rule before saving (form submit / direct create/update/delete). | no | `null` |
 | `submitForm` | Boolean (nullable) | Non-direct: `true`/`null` → validate the form and run `onBeforeComplete`; `false` → skip validation **and** rule execution entirely (the submit button becomes a Back). `null` = `true`. | no | `null`(=true) |
-| `formInModal` | Boolean (nullable) | Non-direct: `true` → the form opens in a DIALOG over the table (no page navigation) and a successful submit refreshes the table in place; `null`/`false` → the classic navigation to the form group's page. Ignored for `direct:true`. | no | `null`(=false) |
+| `formInModal` | Boolean (nullable) | Non-direct: `true` → the form opens in a DIALOG over the table (no page navigation) and a successful submit refreshes the table in place; `null`/`false` → the classic navigation to the form group's page. Ignored for `direct:true`. An author (Author group with «I am author» on, or an admin) gets «Open as page» in the dialog's header: the same form on its own page — the form group's page with the same parameters plus `caller` — where its layout is edited. | no | `null`(=false) |
 | `modalWidth` | String | Width of that dialog — any CSS length (`"90%"`, `"400px"`), applied as `max-width` on the modal. Only read when `formInModal:true`; blank → `80%`. | no | `null`(=`80%`) |
 
 > **What `formInModal:true` looks like at runtime.** The list stays on screen; the form the group's
