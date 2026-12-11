@@ -941,10 +941,12 @@ Placeholders of the system templates: `{{firstName}}`, `{{lastName}}`, `{{compan
 ## 8. project.settings.plugin (NOT a rep-object)
 
 The content-tree node `project.settings.plugin` (`branches.json`) is a
-**project-settings UI panel**, not a configuration store. Its `properties` contain only
+**project-settings UI panel**, not a configuration store. Its `properties` contain
 the standard slots `className` / `styleName` / `tagProperties`, and for all three the `stringValue` is empty (`""`) —
-**the node stores no project config**. At runtime the panel reads/writes tenant-level config (branding, layout,
-localization, import/export, appearance, AI) via services, not via the node:
+**the node stores no platform config**. At runtime the panel reads/writes tenant-level config (the project's favicon
+and Import / Export, layout, localization, appearance, AI) via services, not via the node. The one thing the node
+does keep is the project's OWN: the tabs the project adds to Settings, as `properties.settingsTabs` —
+[40-settings-tabs.md](40-settings-tabs.md):
 
 ```json
 { "pluginName": "project.settings.plugin",
@@ -957,12 +959,13 @@ localization, import/export, appearance, AI) via services, not via the node:
   } }
 ```
 
-Panel sections: `BRANDING`, `IMPORT_EXPORT`, `LAYOUT`,
-`ACCESSES`, `TEMPLATE_MANAGEMENT`, `GENERAL`, `LOCALIZATION`, `INTEGRATIONS`, `ZOMBIE_INTEGRATIONS`,
-`APPEARANCE`, `AI`, `DEVELOPER`. It is from here that
-the `.mrjun` export itself is launched (the Import/Export button). For building a project
-via export files, **this node is simply copied as-is** (empty config) — there is nothing
-to construct in it. How to build pages in general — see [01-content-model-and-pages.md](01-content-model-and-pages.md).
+Panel sections: `PROJECT` (Branding + Import / Export — two sections until 2026-12; the old names still open it),
+`LAYOUT`, `ACCESSES`, `TEMPLATE_MANAGEMENT`, `GENERAL`, `LOCALIZATION`, `INTEGRATIONS`, `ZOMBIE_INTEGRATIONS`,
+`APPEARANCE`, `BILLING`, `AI`, `DEVELOPER`, `EXTENSIONS`, `MARKETPLACE`, `ONPREM` — what each holds and where:
+[40 §1](40-settings-tabs.md). It is from here that the `.mrjun` export itself is launched (Settings → Project, its
+Import / Export part). For building a project via export files, **this node is copied as-is** — unless the project
+adds tabs of its own to Settings, which `settingstab add` writes onto it ([40](40-settings-tabs.md)). How to build pages
+in general — see [01-content-model-and-pages.md](01-content-model-and-pages.md).
 
 > ⚠️ **One of its sections DOES write into the export, and not into this node.** Settings → **Developer** →
 > **Global Resources** registers the project's own files — js, css, html, fonts, images, in one folder tree — on the
@@ -1169,7 +1172,7 @@ For a DYNAMIC-CRUD build via export files, REST is not needed — it is for runt
 ⛔ **These are the platform's own endpoints, not an integration surface** — they take a user's session or the
 platform's internal credential, and nothing in a project can grant a third party either. When a PRD wants ANOTHER
 system to read the project's lists or press its buttons, that is the project's **public API**
-(`/public-api/v1/<endpoint>`, an API key per calling system, configured live after import) —
+(`/public-api/v1/<organization>/<project>/<endpoint>`, an API key per calling system, configured live after import) —
 [32-public-api.md](32-public-api.md).
 
 ---

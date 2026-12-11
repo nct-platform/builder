@@ -13,7 +13,8 @@
 > that write them, the MCP tools that change them live, and what `validate` checks.
 > **Not here:** navigation to the project's pages → the left nav ([17](17-left-nav-quick-links.md)); buttons of ONE
 > screen → that screen's plugins / breadcrumb buttons; JS or CSS loaded on every page without anything drawn →
-> Global resources ([29](29-global-resources.md)); building the component itself → [24](24-html-component-studio.md)
+> Global resources ([29](29-global-resources.md)); a section of Settings of the project's own → [40](40-settings-tabs.md);
+> building the component itself → [24](24-html-component-studio.md)
 > (+ [24a](24a-theming-and-dark-mode.md) before any CSS, [24b](24b-html-composition-and-plugin-tags.md) for `<plugin>`
 > tags).
 

@@ -47,8 +47,10 @@ PAYLOAD_MARKER = "extension-payload.json"
 PAYLOAD_FORMAT = "dokie-extension-payload"
 PAYLOAD_ENTRIES = (PAYLOAD_MARKER, "tenant.json", "branches.json", "branch-metadata.json", "site-chrome.json",
                    "rep-objects.json", "dynamic-cruds.json", "project-db-meta.json", "project-db.dump",
-                   "integration-shells.json", "web-assets.json")
+                   "integration-shells.json", "web-assets.json", "settings-tabs.json")
 PAYLOAD_PREFIXES = ("template-files/mail-templates/", "template-files/pdf-templates/", "tenant-files/")
+# The tabs of Settings a package carries (doc 39 §6d)
+SETTINGS_TABS = "settings-tabs.json"
 # What a payload never carries (doc 39 §3): processes, their history and audits, integrations with their tokens, RIMM
 # data, the favicon, a second database's dump, the project's own installed extensions
 NEVER_ENTRIES = ("processes.json", "process-audit-logs.json", "data-audit-logs.json", "workflow-history.json",
@@ -479,10 +481,46 @@ def check_payload(payload_dir, r):
         storage = web.get("storageId")
         if storage is not None and not STORAGE_ID.match(str(storage)):
             r.err("web-assets.json storageId %r is not dext-<n>" % storage)
+    check_settings_tabs(payload_dir, r)
     said = set()
-    for name in (core.F_REP, core.F_CRUDS, core.F_SITE_CHROME, "integration-shells.json"):
+    for name in (core.F_REP, core.F_CRUDS, core.F_SITE_CHROME, "integration-shells.json", SETTINGS_TABS):
         data, _why = _json(os.path.join(payload_dir, name))
         _secrets(data, name, r, said)
+
+
+def check_settings_tabs(payload_dir, r):
+    """settings-tabs.json (doc 39 §6d): {"tabs": [{branch, uuid, tab, children}]} - each tab one the Settings editor
+    would store (doc 40 §4), the tabs of one branch never one `<plugin id>` as two plugins (they share one node)."""
+    path = os.path.join(payload_dir, SETTINGS_TABS)
+    if not os.path.exists(path):
+        return
+    data, why = _json(path)
+    if why:
+        r.err("%s cannot be read: %s" % (SETTINGS_TABS, why))
+        return
+    entries = data.get("tabs") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        r.err('%s is not {"tabs": [...]}' % SETTINGS_TABS)
+        return
+    from . import settingstab_cmds  # the editor's rules, one copy
+    beside_by_branch = {}
+    for at, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict) or not entry.get("branch") or not entry.get("uuid") \
+                or not isinstance(entry.get("tab"), dict) or not isinstance(entry.get("children", []), list):
+            r.err("%s: entry %d needs branch, uuid, tab and a list of children" % (SETTINGS_TABS, at))
+            continue
+        tab = entry["tab"]
+        label = next((v for v in (tab.get("titles") or {}).values() if isinstance(v, str) and v.strip()), entry["uuid"])
+        if tab.get("uuid") not in (None, entry["uuid"]):
+            r.err("%s: the tab «%s» has the uuid %s, its entry %s" % (SETTINGS_TABS, label, tab.get("uuid"), entry["uuid"]))
+        if "extension" in tab:
+            r.err("%s: the tab «%s» carries an extension mark - the install writes its own" % (SETTINGS_TABS, label))
+        for problem in settingstab_cmds.tab_problems(tab):
+            r.err("%s: the tab «%s» of «%s» is not valid: %s" % (SETTINGS_TABS, label, entry["branch"], problem))
+        beside = beside_by_branch.setdefault(entry["branch"], [])
+        for problem in settingstab_cmds.clash_problems(dict(tab, uuid=entry["uuid"]), beside):
+            r.err("%s: the tab «%s» of «%s»: %s" % (SETTINGS_TABS, label, entry["branch"], problem))
+        beside.append(dict(tab, uuid=entry["uuid"]))
 
 
 def _payload_names(payload_dir):

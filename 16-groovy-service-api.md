@@ -107,6 +107,7 @@ service
  │                  .contextData / .complete
  ├─ store         → .session.get/put(...) · .user.get/put(...)
  ├─ files         → .grant(...) · .revoke(...) · .find(...) · .access(...)   EXECUTION rules and CRUD GROOVY methods only
+ ├─ socket        → .send(channel, data, to)                    EXECUTION rules and CRUD GROOVY methods only (§2.20)
  ├─ rule(name)    → service.rule("Other Rule")
  ├─ redirectPage  → service.redirectPage("alias/page")          EXECUTION only
  ├─ actionName    → String | null                             (which action button was pressed — localized name)
@@ -2028,6 +2029,43 @@ service.files.revoke(roleGroups: ['<Role Group>'], files: record.documents)
 - The level itself (Public / Project members / Restricted) is the author's setting of the field or the image, not a
   rule's: a rule decides WHO, on files that are already secure.
 
+### 2.20 `service.socket.send` — a live message to pages and systems
+
+```groovy
+service.socket.send('orders.changed', [id: order.id, status: order.status], [roleGroups: ['Sales']])
+service.socket.send('chat.room-7', [text: 'Order #42 shipped'], [users: [order.ownerEmail]])
+service.socket.send('jobs.assigned', [jobId: job.id], [keys: ['Courier app']])     // a system's key, BY ITS NAME
+service.socket.send('board.refresh', null, [everyone: true])                        // every listener of the channel
+service.socket.send(channel: 'orders.changed', data: [id: 7], to: [roleGroups: ['Sales'], users: ['boss@acme.com']])
+```
+
+- **What it does**: hands the message to the project's WebSocket at once; every page of the project whose script
+  listens on the channel (`ctx.socket.on('orders.changed', …)`, [24](24-html-component-studio.md)) and every system
+  connected with a key marked WebSocket that subscribed to it receives it — **if it is among `to`**. Returns
+  `[id: '…', channel: 'orders.changed']`.
+- **Live only**: nobody connected and listening = nothing delivered, and nothing is kept for later. A page that must
+  not miss a change reads the table again when it loads; the message only says "look now". Never use it in place of
+  storing data or of `service.notification.push` (the bell, which IS stored).
+- **`to`** (required, inside THIS project only): `users` (e-mails, any case), `roleGroups` (names), `keys` (API key
+  NAMES as on Settings → Developer → API), or `everyone: true`. At most 200 users, 50 role groups, 50 keys. A `to` that
+  names nobody is refused.
+- **`channel`**: lower-case letters and digits in words joined by `.` or `-`, 2–64 characters (`orders.changed`,
+  `chat.room-7`); `dokie.*` is the platform's and refused. A rule needs NO declared channel — declaring (Settings →
+  Developer → API → *WebSocket channels*) is only for pages and keys that SEND ([32](32-public-api.md) §3.17).
+- **`data`**: maps, lists, strings, numbers, booleans, dates — written as JSON, at most 64 KiB. A bean, a stream or a
+  service object is refused naming it.
+- The receivers see `message.from` = `{kind: 'rule', rule: '<this rule's name>', email: '<acting user>'}`.
+- **EXECUTION rules and CRUD GROOVY methods only**: in a predicate or a validation rule (and in any rule they call)
+  `service.socket.send` refuses — `validate` reports it as an ERROR.
+- A **listener rule** of a declared channel (the author names it on the channel) is an EXECUTION rule run for a
+  message a page or a key SENT: it reads `attrs.channel`, `attrs.data`, `attrs.to`, `attrs.from`, runs as the sender,
+  relays nothing by itself (forward with `service.socket.send`), and what it RETURNS is the sender's answer; a `throw`
+  refuses the message in its own words. Like every rule's `attrs` they are JSON values (`attrs.from.email` is a JSON
+  text, not a `String`): `service.socket.send` takes them as they stand — `send(attrs.channel, attrs.data, attrs.to)`,
+  `[users: [attrs.from.email]]` — but read them as JSON: `attrs.data.get('n')?.asInt()`, `attrs.data.has('fail')`,
+  `attrs.from.email.asText() == owner`. ⛔ Never `if (attrs.data.n)` or `attrs.data.n ?: 0`: Groovy counts EVERY JSON
+  value (a number, a text) as false — it is an empty iterable — so the test is always false and the default always wins.
+
 ## Part 3 — `validation.*` (VALIDATION_RULE only)
 
 In a validation rule, the validation template places the `validation` collector and provides 4
@@ -2234,6 +2272,10 @@ The namespaces most likely to be **guessed by analogy** — also confirmed absen
   only to EXECUTION rules and CRUD Groovy methods.
   Process-access mutation is `service.access.*` (§2.7: on the case the rule is ALREADY in, never one it just
   started — and saved only from a service task or a sequence flow).
+- **`service.websocket` / `service.socket.publish` / `service.socket.broadcast` / `service.socket.sendToUser`** — none
+  of these. There is exactly ONE member, `service.socket.send(channel, data, to)` (§2.20); a broadcast is
+  `to: [everyone: true]`, a user is `to: [users: [...]]`. And no `service.socket.on`/`subscribe`: a rule never listens —
+  a channel's listener rule is named on the channel by the author.
 - **`service.mail` (bare)** — must be `service.notification.mail.<alias>(...)` (§2.5); neither `service.mail` nor
   `service.notification` alone (without `.push`/`.mail`) resolves anything.
 - **`service.redirect` / `service.navigate` / `service.goToPage` / `service.setResponsePage`** — none of these

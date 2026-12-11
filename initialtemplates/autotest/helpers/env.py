@@ -33,7 +33,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENV_FILE = os.path.join(ROOT, ".env")
 _FILE = {k: (v or "") for k, v in dotenv_values(ENV_FILE).items()} if os.path.isfile(ENV_FILE) else {}
 
-# The public API lives on the platform's own host, not under the project's path (doc 32).
+# The public API lives on the platform's own host, at /public-api/v1/<realm>/<client> — the same <realm>/<client> the
+# project's pages hang on (doc 32).
 PUBLIC_API_PATH = "/public-api/v1"
 
 
@@ -84,10 +85,12 @@ class Config:
         return f"{self.base_url}/{path}" if path else self.base_url
 
     def api_url(self, path: str = "") -> str:
-        """An address of the public API: CONFIG.api_url("<slug>/items") -> <root>/public-api/v1/<slug>/items.
+        """An address of the project's API: CONFIG.api_url("<slug>/items")
+        -> <root>/public-api/v1/<realm>/<client>/<slug>/items.
 
         API_BASE_URL when .env sets it (a project served on a domain of its own still answers the API on the
-        platform's host — doc 32), else the installation root of BASE_URL (everything before /<realm>/<client>).
+        platform's host — doc 32), else the installation root of BASE_URL (everything before /<realm>/<client>)
+        followed by /public-api/v1 and the project's own /<realm>/<client>: a key opens only its own project's address.
         """
         base = self.api_base_url
         if not base:
@@ -95,8 +98,10 @@ class Config:
                 raise RuntimeError("BASE_URL is empty in test/.env — the API address is derived from it "
                                    "(or set API_BASE_URL)")
             parsed = urlparse(self.base_url)
-            root_path = "/".join(parsed.path.rstrip("/").split("/")[:-2])
-            base = f"{parsed.scheme}://{parsed.netloc}{root_path}{PUBLIC_API_PATH}"
+            segments = parsed.path.rstrip("/").split("/")
+            root_path = "/".join(segments[:-2])
+            project_path = "/" + "/".join(segments[-2:])
+            base = f"{parsed.scheme}://{parsed.netloc}{root_path}{PUBLIC_API_PATH}{project_path}"
         path = path.lstrip("/")
         return f"{base.rstrip('/')}/{path}" if path else base.rstrip("/")
 

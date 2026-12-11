@@ -13,7 +13,7 @@ except ImportError:  # pragma: no cover
 from . import (autotest_cmds, case_cmds, content_cmds, handoff_cmds, core, coverage_cmds, crud_cmds,
                crudverify_cmds, execaccess, headerfooter_cmds, livediff_cmds, db_cmds, inspect_cmds, locale_cmds,
                mail_cmds, packaging, pdf_cmds, quicklink_cmds, rep_cmds, roleaccess_cmds, validate_cmds,
-               globalresource_cmds, staticpage_cmds, workflow_cmds)
+               globalresource_cmds, settingstab_cmds, staticpage_cmds, workflow_cmds)
 
 
 def _add_project(sp):
@@ -395,6 +395,9 @@ def build_parser():
     # -- headerfooter (header actions / footer popups, doc 37) ------------------
     headerfooter_cmds.register(sub, _add_project)
 
+    # -- settingstab (tabs of Settings the project adds, doc 40) ------------------
+    settingstab_cmds.register(sub, _add_project)
+
     # -- locale -------------------------------------------------------------
     loc = sub.add_parser("locale", help="per-locale text map coverage").add_subparsers(dest="sub", metavar="<sub>")
     sp = loc.add_parser("fill", help="copy each flat per-locale map's default value into every missing tenant locale (verbatim, no translation)")
@@ -685,7 +688,8 @@ def build_parser():
     sp.add_argument("--context", help="context id/alias/name; appends the new alias "
                     "to that context's crudAliases in the same call (idempotent)")
     sp.add_argument("--scaffold-methods", action="store_true",
-                    help="create find/findAll/count/get/create/update/delete + paired queries")
+                    help="create find/findAll/count/get/create/update/delete + paired queries, each with the "
+                         "platform's standard description")
     sp.set_defaults(func=crud_cmds.cmd_crud_add)
 
     sp = crud.add_parser("add-method", help="add a method to a dynamic CRUD (SQL or GROOVY)")
@@ -696,6 +700,8 @@ def build_parser():
     sp.add_argument("--query", help="queryIdentifier (SQL methods)")
     sp.add_argument("--rule", help="ruleIdentifier (GROOVY methods)")
     sp.add_argument("--script", help="@file or literal")
+    sp.add_argument("--description", help="what the method does, what it takes, what it returns: 1-3 plain "
+                                          "sentences, at most 2000 characters (@file or literal) - doc 11 §2")
     sp.add_argument("--returns-array", action="store_true")
     sp.set_defaults(func=crud_cmds.cmd_crud_add_method)
 
@@ -726,7 +732,8 @@ def build_parser():
     _add_project(sp)
     sp.set_defaults(func=crud_cmds.cmd_crud_apply)
 
-    sp = crud.add_parser("list", help="list dynamic CRUDs and their methods")
+    sp = crud.add_parser("list", help="list dynamic CRUDs and their methods (with the first line of each "
+                                      "method's description)")
     _add_project(sp)
     sp.set_defaults(func=crud_cmds.cmd_crud_list)
 

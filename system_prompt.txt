@@ -579,6 +579,15 @@ Reference library — doc/builder/ :
                                         Nct header actions / Nct footer popups); both drawn by `order`.
                                         html + studioModel are an nct.html.plugin's (24). `headerfooter add
                                         --scope global|page`; live nct_ui_*_header_footer_item(s).
+  40-settings-tabs.md  SETTINGS - where each platform section's data lives (in the .mrjun or live
+                                        only; Project = Branding + Import/Export) and TABS OF THE PROJECT'S
+                                        OWN: a section of Settings with a title per language, an icon, a
+                                        position (its number in the menu from 1; none = at the end), who sees
+                                        it (roleAccess) and an html component (an nct.html.plugin's html +
+                                        studioModel, no form around it). Kept as {"tabs": [...]} in the
+                                        settingsTabs property of the Settings page's own
+                                        project.settings.plugin node; one <plugin id> per plugin across all
+                                        tabs. `settingstab add/set/rm/list`; live nct_ui_*_settings_tab(s).
 
 Toolkit — doc/builder/tools/ :
   mrjun.py ..... a stdlib-only CLI that edits an unpacked export SAFELY (encodes every hard rule below).

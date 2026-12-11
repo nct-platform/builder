@@ -205,7 +205,7 @@ then name what it passed. ⛔ And `DONE` is not proof: a template can import and
 and one PDF template before you believe it.
 
 Doing it yourself, in your project: turn on **"I am author"** at the top, then left menu → **Settings** →
-**Import/Export**, and upload `project.mrjun`.
+**Project**, and upload `project.mrjun` with **Import** (in its **Import / Export** part).
 
 ⛔ **Not on a billed project**, unless you are the platform's own developer account: once billing has started, the
 Import button is gone for everyone else (Export stays), and the platform refuses the import even if it is reached

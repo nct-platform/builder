@@ -882,8 +882,8 @@ if (action === 'Log UI Event (Studio)' || action === 'Logs Screen Data (Studio)'
 
 `css.byTheme` per component is `{"*": 15–33 KB, "<dark skin>": ~0.6–1.3 KB × 4}`. The `*` block declares every
 colour as `var(--platform-token, <light literal>)` — the dark skins define those tokens on `:root` and the light
-skin does not, so **one block serves five skins**. (`:root` is rewritten by `HtmlStudioCssScoper` to this
-instance's wrapper, `#dokie-plug-<id>`.)
+skin does not, so **one block serves five skins**. (The platform rewrites `:root` to this instance's wrapper,
+`#dokie-plug-<id>`.)
 
 ```css
 :root{

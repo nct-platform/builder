@@ -72,7 +72,8 @@ user **reimports** to get a working application with **dynamic CRUD integration*
 > JSON — the CLI encodes all the "hard rules" (settings vs model, `id=null`, fresh uuids, `ruleType→executor`,
 > the typo `process.table.pluin`). Full command index + "step → command" mapping →
 > [`tools/README.md`](tools/README.md) (the last line of the mapping is the complete ordered command chain for
-> assembly: `db add-schema/add-table` → `source add` → `crud add --scaffold-methods` (+`query add`) →
+> assembly: `db add-schema/add-table` → `source add` → `crud add --scaffold-methods` (+`query add`; every further
+> method with `crud add-method --description`) →
 > `context add` → `rule add` → `formgroup/form add` → `page add`/`node add` → `validate` → `pack`).
 > After edits, always run `validate`.
 

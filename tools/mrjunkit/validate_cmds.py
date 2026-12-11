@@ -7,6 +7,7 @@ import os
 import re
 
 from . import core
+from . import crud_cmds
 from . import dext
 from . import dyncheck
 from . import refemit
@@ -342,6 +343,7 @@ def _validate(args, package=None):
 
     # -- dynamic-CRUD runtime-correctness checks (schema-aware) -------------
     if cruds:
+        _check_method_descriptions(cruds, r)
         _check_dynamic_cruds(p, cruds, r)
         _check_groovy_method_params(cruds, r)
         _check_enum_dropdowns(p, r)
@@ -428,6 +430,9 @@ def _validate(args, package=None):
     # -- service.files: refused in a predicate / validation rule, a member or an option that does not exist, a grant
     #    to a role group the project does not have --
     _check_rule_uses_files(p, r)
+    # -- service.socket: refused in a predicate / validation rule, a member that does not exist, a channel name the
+    #    runtime refuses, a recipient kind that does not exist --
+    _check_rule_uses_socket(p, r)
     # -- the secure files the archive carries: each with an access record the storage reads, or it opens for nobody --
     _check_secure_tenant_files(p, r)
     # -- what the rule sandbox refuses before a rule runs: inject(), annotations, reflection, processes, files, the
@@ -630,6 +635,8 @@ def _validate(args, package=None):
     _check_html_includes(p, root, r)
     # -- header actions / footer popups: the shared lists and the html components they keep (doc 37) --
     _check_header_footer(p, r)
+    # -- tabs of Settings: the list on the Settings node and the html components it keeps (doc 40) --
+    _check_settings_tabs(p, r)
     # -- a page renders its content from the child parsis named 'siteMapPageParsis'; lose it -> blank page --
     _check_page_top_parsis(p, root, r)
     # -- a STATIC page answers with its own text or file: the file must be in the bundle, byte-exact (doc 34) --
@@ -734,6 +741,10 @@ def _check_api_exposure_contents(p, r):
         r.warn("rep-objects.apiExposures: the rule call %s /%s%s runs rule %s, which rules[] does not have — "
                "after import that operation answers 404 endpoint_not_found until it exists (doc 32 §3.15)."
                % (method, slug, "/" + path if path else "", rule))
+    for slug, channel, rule in core.api_exposure_missing_listener_rules(p.rep):
+        r.warn("rep-objects.apiExposures: the WebSocket channel %s of /%s runs listener rule %s, which rules[] does not "
+               "have — after import every message a page or a key sends on it is refused (rule_failed) until it "
+               "exists (doc 32 §3.17)." % (channel, slug, rule))
     for slug, code, key, words in core.api_exposure_ai_problems(p.rep):
         (r.warn if code == "unknown_key" else r.err)(
             "rep-objects.apiExposures: /%s aiDescriptions%s %s (doc 32 §3.16, §6)."
@@ -1740,6 +1751,7 @@ def _check_studio_component(node, pn, props, locales, r):
                                "tenant root (studio/<lib>/<file>) so it survives import (doc 24 §10)"
                                % (node.get("name"), a["path"]))
             _check_theme_safe_css(model, node, r)
+            _check_studio_socket(model, node, r)
             if pn in _STUDIO_PLUGINS and len(locales) > 1:
                 _check_studio_texts_are_literals(model, node, r)
     if pn in ("html.plugin", "nct.html.plugin") and len(locales) > 1:
@@ -1931,6 +1943,127 @@ def _check_header_footer(p, r):
             r.err("virtual plugin %r of branch %r has no templateNames list — the plugin palette reads it from every "
                   "virtual plugin of the branch, and one without takes the palette down; [] is enough (doc 37)"
                   % (shared.get("name"), branch_name))
+
+def _check_settings_tabs(p, r):
+    """TABS OF SETTINGS (ERROR + WARN) — doc 40. A Settings screen's tabs are the JSON `{"tabs": [...]}` of
+    `properties.settingsTabs` on its `project.settings.plugin` node. Nothing at import time looks inside it: the platform
+    draws what it can read of the list and refuses to change the list while any of it cannot be read.
+
+    ERROR: a list that is not {"tabs": [...]} of objects; a tab without a uuid, or with one another tab of the list has; a
+    tab the platform's editor would refuse (`settingstab_cmds.tab_problems` — no title, a title over 60 characters, an
+    icon that is no class, a position under 1, fields of the wrong type); one <plugin id> as two plugins among the tabs
+    (they share the Settings node). Every tab's component then goes through the html block's own checks
+    (`_check_studio_component`, the include graph).
+
+    WARN: the list on a node of another plugin (nothing reads it there); a title missing a locale of the project; a tab
+    with nothing to show; a <plugin id> placed by two tabs (one plugin, one configuration); a tab shown to a role group
+    the Settings page it stands on is not open to - nobody of that group sees it (a template's Settings page is usually
+    the Author group's alone; doc 40 §6)."""
+    from . import settingstab_cmds as st
+    locales = set(p.locales())
+    pages_of = {}  # the Settings node -> the pages whose Settings screen it is
+    for page, host in st.settings_pages(p):
+        pages_of.setdefault(id(host), []).append(page)
+    tops = [("pages", p.root_content)] + [("virtual plugin %r" % vp.get("name"), vp["content"])
+                                          for vp in (p.branches[0].get("virtualPlugins") or [])
+                                          if isinstance(vp.get("content"), dict)]
+    for where, top in tops:
+        for node, _a, _b in core.iter_nodes(top):
+            if st.PROPERTY not in (node.get("properties") or {}):
+                continue
+            at = "%s node %r (%s)" % (node.get("pluginName"), node.get("identifier"), where)
+            if node.get("pluginName") != st.PLUGIN:
+                r.warn("%s carries properties.%s — nothing reads it there: a Settings screen's tabs are on its own %s "
+                       "(doc 40)" % (at, st.PROPERTY, st.PLUGIN))
+                continue
+            try:
+                data = core.get_inner_json(node, st.PROPERTY)
+            except core.ToolError as exc:
+                r.err("%s: %s — the platform draws no tab of it and refuses to change it (doc 40)" % (at, exc))
+                continue
+            tabs = data.get("tabs") if isinstance(data, dict) else data
+            if data and not isinstance(tabs, list):
+                r.err("%s: properties.%s is not {\"tabs\": [...]} (doc 40)" % (at, st.PROPERTY))
+                continue
+            if any(not isinstance(tab, dict) for tab in tabs or []):
+                r.err("%s: a tab of properties.%s is not an object — the platform refuses to change the list while it "
+                      "cannot read all of it (doc 40)" % (at, st.PROPERTY))
+            tabs = [tab for tab in tabs or [] if isinstance(tab, dict)]
+            seen, placed = set(), {}
+            synthetic = {"pluginName": "siteMapPage", "name": at, "alias": "-", "children": []}
+            for i, tab in enumerate(tabs):
+                uid = tab.get("uuid")
+                label = "%s settings tab #%d (%s)" % (at, i, uid or "no uuid")
+                if not uid:
+                    r.err("%s: no uuid — the editor, a link and the MCP tools address a tab by it (doc 40)" % label)
+                elif uid in seen:
+                    r.err("%s: another tab of this Settings screen has this uuid (doc 40)" % label)
+                seen.add(uid)
+                problems = st.tab_problems(tab)
+                for problem in problems:
+                    r.err("%s: %s — the platform's editor would refuse it (doc 40)" % (label, problem))
+                if problems and any("must be" in pr or "JSON string" in pr for pr in problems):
+                    continue
+                for problem in st.clash_problems(tab, tabs[:i]):
+                    r.err("%s: %s (doc 40)" % (label, problem))
+                kept_out = _kept_out_of_settings(tab, pages_of.get(id(node), []))
+                if kept_out:
+                    page = pages_of[id(node)][0]
+                    r.warn("%s: it is shown to %s, but the Settings page %r is not open to %s - nobody of %s sees the tab "
+                           "until it is. `roleaccess set %s --rolegroup \"%s:view\"` adds the group and keeps the others "
+                           "(doc 40 §6)" % (label, ", ".join(kept_out), page.get("name"), ", ".join(kept_out),
+                                            ", ".join(kept_out), page.get("identifier"), kept_out[0]))
+                titles = tab.get("titles") if isinstance(tab.get("titles"), dict) else {}
+                untitled = [loc for loc in sorted(locales)
+                            if not (isinstance(titles.get(loc), str) and titles[loc].strip())]
+                if titles and untitled and len(untitled) < len(locales):
+                    r.warn("%s: no title for %s — the menu shows another language's there. `settingstab set "
+                           "--title-loc <locale>=<text>` (doc 40)" % (label, ", ".join(untitled)))
+                if not (tab.get("html") or "").strip() and not tab.get("studioModel"):
+                    r.warn("%s: no html — the tab shows an empty state (doc 40)" % label)
+                    continue
+                props = {"html": core.make_property_slot("html", tab.get("html") or "")}
+                if isinstance(tab.get("studioModel"), dict):
+                    props["studioModel"] = core.make_property_slot("studioModel",
+                                                                   json.dumps(tab["studioModel"], ensure_ascii=False))
+                component = {"name": label, "identifier": uid, "pluginName": "nct.html.plugin", "properties": props,
+                             "children": []}
+                _check_studio_component(component, "nct.html.plugin", props, locales, r)
+                synthetic["children"].append(component)
+                for plugin_id in st.plugin_tags(tab):
+                    placed.setdefault(plugin_id, set()).add(uid)
+            _check_html_includes(p, synthetic, r)
+            for plugin_id, owners in sorted(placed.items()):
+                if len(owners) > 1:
+                    r.warn("%s: <plugin id=%r> is placed by %d tabs, so they show one plugin with one configuration. "
+                           "Give each its own id unless that is meant (doc 40)." % (at, plugin_id, len(owners)))
+
+
+def _view_audience(access):
+    """(open to every signed-in user, the role groups granted view) of a content roleAccess - absent is open: a page's
+    default access is public."""
+    if not isinstance(access, dict):
+        return True, set()
+    if access.get("publicReadAccess") or access.get("authenticatedUserAccess"):
+        return True, set()
+    granted = access.get("roleGroupAccessors") or {}
+    return False, {name for name, perms in granted.items() if isinstance(perms, dict) and perms.get("view")}
+
+
+def _kept_out_of_settings(tab, pages):
+    """The role groups `tab` is shown to that may open none of the Settings pages it stands on (the page's own access
+    comes first, doc 40 §6); a tab for everyone who opens Settings keeps nobody out."""
+    tab_open, tab_groups = _view_audience(tab.get("roleAccess"))
+    if tab_open or not tab_groups or not pages:
+        return []
+    allowed = set()
+    for page in pages:
+        page_open, page_groups = _view_audience(page.get("roleAccess"))
+        if page_open:
+            return []
+        allowed |= page_groups
+    return sorted(tab_groups - allowed)
+
 
 def _check_html_includes(p, root, r):
     """INCLUDE GRAPH (ERROR + WARN). An `nct.html.plugin` that carries a `studioModel` may split its markup
@@ -2997,6 +3130,35 @@ def _check_rep_object_field_types(p, r):
                       "field aborts the ENTIRE import — no sources, no database restore, no objects, "
                       "and nothing named in the UI. Store the value itself, not a serialized copy of "
                       "it. (00-export-format-and-import.md)" % (lead, coll.rstrip("s")))
+
+
+def _check_method_descriptions(cruds, r):
+    """Every method of a dynamic CRUD says what it does (11-business-logic-dynamic-crud.md §2 "Method level"):
+    `description` - plain text, what the method does, what it takes, what it returns, 1-3 sentences. The platform shows
+    it in the Business Logic plugin (the editor, the methods list, the Run dialog) and in the rule editor's hints, and
+    carries it in exports and environment publishes. A method without one is a WARNING (an export made before
+    descriptions has none, and it imports as it always did). One longer than 2000 characters is an ERROR: the
+    platform refuses it, and the import then leaves that CRUD out - every method of it is missing in the project."""
+    for crud in cruds:
+        if not isinstance(crud, dict):
+            continue
+        alias = crud.get("alias") or "?"
+        for m in crud.get("methods", []) or []:
+            if not isinstance(m, dict):
+                continue
+            raw = m.get("description")
+            if raw is not None and not isinstance(raw, str):
+                r.err("dynamic-cruds.json: method %s.%s has a description that is %s, not text"
+                      % (alias, m.get("methodName"), type(raw).__name__))
+                continue
+            text = crud_cmds.normalize_description(raw)
+            if text is None:
+                r.warn("method %s.%s has no description - write what it does, what it takes and what it returns "
+                       "(1-3 plain sentences; doc 11 §2)" % (alias, m.get("methodName")))
+            elif len(text) > crud_cmds.DESCRIPTION_MAX:
+                r.err("method %s.%s: its description has %d characters, at most %d are allowed - the platform refuses "
+                      "it and the import leaves the CRUD %r out" % (alias, m.get("methodName"), len(text),
+                                                                  crud_cmds.DESCRIPTION_MAX, alias))
 
 
 def _check_dynamic_cruds_envelope(p, r):
@@ -7830,6 +7992,163 @@ def _check_rule_uses_files(p, r):
                                 "in a method the context holds only the session store, so the call acts on the secure "
                                 "files that holds. Pass the values: service.files.%s(param.<x>, ...). %s"
                                 % (where, member, member, _FILES_DOC), r.warn)
+
+
+# What `service.socket` has (doc 16 §2.20): ONE member, send(channel, data, to) or send(channel:, data:, to:). A channel
+# name is lower-case letters and digits in parts joined by '.' or '-', 2 to 64 characters, and `dokie.*` is the
+# platform's. The runtime refuses everything else with a message; the same rules, checked before the import.
+_SOCKET_REF_RE = re.compile(r"\bservice\s*\.\s*socket\b")
+_SOCKET_MEMBER_RE = re.compile(r"\bservice\s*\.\s*socket\s*\.\s*([A-Za-z_]\w*)")
+_SOCKET_SEND_RE = re.compile(r"\bservice\s*\??\.\s*socket\s*\??\.\s*send\s*\(")
+_SOCKET_CHANNEL_RE = re.compile(r"^[a-z0-9]+([.-][a-z0-9]+)*$")
+_SOCKET_CALL_KEYS = ("channel", "data", "to")
+_SOCKET_TO_KEYS = ("users", "roleGroups", "keys", "everyone")
+_SOCKET_DOC = "(16-groovy-service-api.md §2.20)"
+# ctx.socket in a page's script (doc 24 §3.4): its members, and the calls that name a channel.
+_CTX_SOCKET_MEMBERS = ("on", "off", "send", "state", "available")
+_CTX_SOCKET_MEMBER_RE = re.compile(r"\bctx\s*\.\s*socket\s*\.\s*([A-Za-z_$][\w$]*)")
+_CTX_SOCKET_CHANNEL_RE = re.compile(r"""\bctx\s*\.\s*socket\s*\.\s*(on|off|send)\s*\(\s*(['"`])([^'"`]*)\2""")
+
+
+def _socket_channel_problem(name):
+    """Why the runtime refuses a channel name, or None: the grammar every reader shares, and the platform's prefix."""
+    if not (2 <= len(name) <= 64) or not _SOCKET_CHANNEL_RE.match(name):
+        return ("'%s' is no channel name - lower-case letters and digits in words joined by '.' or '-', 2 to 64 "
+                "characters (orders.changed, chat.room-7)" % name)
+    if name.startswith("dokie."):
+        return "'%s' begins with 'dokie.', the platform's own channels" % name
+    return None
+
+
+def _socket_map_keys(written, written_code, open_at):
+    """The literal keys of the Groovy map whose `[` is at `open_at`, nested levels left out."""
+    close = _closing_paren(written_code, open_at)
+    if close is None:
+        return []
+    keys = []
+    for start, end in _split_top_level(written_code, open_at + 1, close):
+        named = _named_key(written, written_code, start, end)
+        if named:
+            keys.append(named[0])
+    return keys
+
+
+def _check_rule_uses_socket(p, r):
+    """`service.socket` - the ways a script goes wrong (doc 16 §2.20).
+
+    ERROR - a PREDICATE or a VALIDATION_RULE that uses it, or CALLS a body that does: the member refuses there (those
+    rules are evaluated for an answer; a live message must not go out as a side effect of drawing a button).
+    ERROR - a member other than send (`service.socket.publish`, `.broadcast`, `.on`): there is exactly one.
+    ERROR - a literal channel name the runtime refuses (the grammar, `dokie.*`); a named key of the all-named call other
+    than channel / data / to; a literal key of `to` other than users / roleGroups / keys / everyone.
+
+    Comments and string literals are blanked first; a channel name built at run time is left alone."""
+    entries = _groovy_bodies(p)
+    code_of = {id(e): (lambda folded: (folded, _blank_strings(folded)))(_fold_property_chain(_strip_groovy_comments(e[1])))
+               for e in entries}
+    answer_only = ("PREDICATE", "VALIDATION_RULE")
+    refers = {id(e) for e in entries if _SOCKET_REF_RE.search(code_of[id(e)][1])}
+    uses = {id(e) for e in entries if id(e) in refers and e[2] not in answer_only}
+    by_rule = {e.rule_name: e for e in entries if e.rule_name}
+    by_method = {e.method_ref: e for e in entries if e.method_ref}
+    reaches = _reacher(uses, lambda entry: _literal_callees(*code_of[id(entry)], by_rule, by_method))
+
+    for entry in entries:
+        where, body, rule_type, _access, _is_method = entry
+        code = code_of[id(entry)][1]
+
+        if rule_type in answer_only:
+            kind = "predicates" if rule_type == "PREDICATE" else "validation rules"
+            if id(entry) in refers:
+                r.err("%s is a %s and uses service.socket - it refuses there ('is not available in %s': those rules "
+                      "are evaluated for an answer, and a live message must not go out as a side effect of one). Send "
+                      "from the EXECUTION_RULE that saves the change, or a CRUD GROOVY method. %s"
+                      % (where, rule_type, kind, _SOCKET_DOC))
+            else:
+                target = reaches(entry)
+                if target is not None:
+                    r.err("%s is a %s and calls %s, which uses service.socket - the refusal follows the call. Send from "
+                          "the EXECUTION_RULE that saves the change, or a CRUD GROOVY method. %s"
+                          % (where, rule_type, target[0], _SOCKET_DOC))
+            continue
+        if id(entry) not in refers:
+            continue
+
+        reported = set()
+
+        def report_once(text):
+            if text not in reported:
+                reported.add(text)
+                r.err(text)
+
+        for m in _SOCKET_MEMBER_RE.finditer(code):
+            member = m.group(1)
+            if member != "send" and member not in _OBJECT_MEMBERS:
+                report_once("%s calls service.socket.%s, which does not exist - service.socket has exactly one member, "
+                            "send(channel, data, to); everyone is to: [everyone: true]. %s" % (where, member, _SOCKET_DOC))
+
+        written = _strip_groovy_comments(body)
+        written_code = _blank_strings(written)
+        for m in _SOCKET_SEND_RE.finditer(written_code):
+            open_at = m.end() - 1
+            close = _closing_paren(written_code, open_at)
+            if close is None:
+                continue
+            pieces = _split_top_level(written_code, open_at + 1, close)
+            named = [_named_key(written, written_code, start, end) for start, end in pieces]
+            channel_literal = None
+            to_open = None
+            if pieces and all(named):
+                for (key, value_at), (start, end) in zip(named, pieces):
+                    if key not in _SOCKET_CALL_KEYS:
+                        report_once("%s calls service.socket.send(...) with '%s:', which it does not take - the "
+                                    "all-named call takes channel:, data: and to:. %s" % (where, key, _SOCKET_DOC))
+                    value = written[value_at:end].strip()
+                    if key == "channel" and value[:1] in ("'", '"') and value[-1:] == value[:1]:
+                        channel_literal = value[1:-1]
+                    if key == "to" and written_code[value_at:end].strip().startswith("["):
+                        to_open = written_code.index("[", value_at)
+            elif pieces:
+                first = written[pieces[0][0]:pieces[0][1]].strip()
+                if first[:1] in ("'", '"') and first[-1:] == first[:1] and len(first) >= 2:
+                    channel_literal = first[1:-1]
+                if len(pieces) >= 3 and written_code[pieces[2][0]:pieces[2][1]].strip().startswith("["):
+                    to_open = written_code.index("[", pieces[2][0])
+            if channel_literal is not None and "$" not in channel_literal:
+                problem = _socket_channel_problem(channel_literal)
+                if problem:
+                    report_once("%s calls service.socket.send(...) on %s - the send is refused at run time. %s"
+                                % (where, problem, _SOCKET_DOC))
+            if to_open is not None:
+                for key in _socket_map_keys(written, written_code, to_open):
+                    if key not in _SOCKET_TO_KEYS:
+                        report_once("%s calls service.socket.send(...) with to: [%s: ...], which is no kind of recipient "
+                                    "- to takes users, roleGroups, keys and everyone. %s" % (where, key, _SOCKET_DOC))
+
+
+def _check_studio_socket(model, node, r):
+    """`ctx.socket` in a component's scripts (doc 24 §3.4): a member that does not exist, a literal channel name the
+    runtime refuses (`on` throws at once, `send` rejects)."""
+    for scr in (model.get("scripts") or []):
+        if not isinstance(scr, dict) or not isinstance(scr.get("code"), str) or "socket" not in scr["code"]:
+            continue
+        code = scr["code"]
+        seen = set()
+        for m in _CTX_SOCKET_MEMBER_RE.finditer(code):
+            member = m.group(1)
+            if member not in _CTX_SOCKET_MEMBERS and member not in seen:
+                seen.add(member)
+                r.err("node %r studioModel: script %r uses ctx.socket.%s, which does not exist - ctx.socket has on, off, "
+                      "send, state and available (24-html-component-studio.md §3.4)"
+                      % (node.get("name"), scr.get("name"), member))
+        for m in _CTX_SOCKET_CHANNEL_RE.finditer(code):
+            if m.group(2) == "`" and "${" in m.group(3):
+                continue
+            problem = _socket_channel_problem(m.group(3))
+            if problem and m.group(3) not in seen:
+                seen.add(m.group(3))
+                r.err("node %r studioModel: script %r calls ctx.socket.%s on %s (24-html-component-studio.md §3.4)"
+                      % (node.get("name"), scr.get("name"), m.group(1), problem))
 
 
 # `crudDataMap: [ <alias>: [ value: <row> ] ]` inside the document literal a rule hands to

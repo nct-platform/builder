@@ -282,6 +282,33 @@ class DextTest(unittest.TestCase):
             self.assertIn("carries %s — a folder the platform keeps for its own services" % private, errors)
         self.assertNotIn("tenant-files/img/a.png", errors)
 
+    def test_the_tabs_of_settings_are_ones_the_editor_would_store(self):
+        """settings-tabs.json (doc 39 §6d): a clean tab passes; an entry without its uuid, a tab without a title, a tab
+        with an extension mark and two tabs of one branch placing one plugin id as two plugins are refused."""
+        def entry(uuid, tab):
+            return {"branch": "master", "uuid": uuid, "tab": dict(tab, uuid=uuid) if uuid else tab, "children": []}
+        clean = {"tabs": [entry("6d1f0c2a-3b4e-4f5a-8c7d-9e0f1a2b3c4d", {"titles": {"en_US": "Rates"}, "position": 2,
+                                "html": '<plugin id="rates" name="nct.label.plugin"></plugin>'})]}
+        self.write_payload({"settings-tabs.json": json.dumps(clean).encode("utf-8")})
+        self.assertEqual([e for e in self.payload_findings().errors if "settings-tabs.json" in e], [])
+
+        broken = {"tabs": [
+            {"branch": "master", "tab": {"titles": {"en_US": "Lost"}}, "children": []},
+            entry("a1", {"titles": {"en_US": ""}, "html": "<p>x</p>"}),
+            entry("b2", {"titles": {"en_US": "Marked"}, "extension": {"extensionId": EXT, "uid": "b2"}}),
+            entry("c3", {"titles": {"en_US": "Rates"}, "html": '<plugin id="rates" name="nct.label.plugin"></plugin>'}),
+            entry("d4", {"titles": {"en_US": "Images"}, "html": '<plugin id="rates" name="nct.image.plugin"></plugin>'}),
+        ]}
+        self.write_payload({"settings-tabs.json": json.dumps(broken).encode("utf-8")})
+        errors = "\n".join(self.payload_findings().errors)
+        self.assertIn("entry 1 needs branch, uuid, tab and a list of children", errors)
+        self.assertIn("the tab «a1» of «master» is not valid:", errors)
+        self.assertIn("the tab «Marked» carries an extension mark", errors)
+        self.assertIn("the tab «Images» of «master»: <plugin id='rates'>", errors)
+
+        self.write_payload({"settings-tabs.json": b"[1, 2]"})
+        self.assertIn('settings-tabs.json is not {"tabs": [...]}', "\n".join(self.payload_findings().errors))
+
     def test_a_payload_is_a_part_of_a_project_not_a_broken_one(self):
         """One page, its endpoint, a query read through a source of the target: the console, the front door and the
         sources a project must have are not asked of a package, and its endpoints are added to the target's. The same

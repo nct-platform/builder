@@ -59,6 +59,15 @@ on a side; a carousel picture ≤ 2 MiB and at least 640 px wide; no side over 4
 An integration travels as a **shell without credentials** — no host, no password, no token; the install lists it under
 «needs setup». A scheduler is installed switched off, global scripts and stylesheets switched off.
 
+A **WebSocket channels endpoint** (doc 32 §3.17) is offered with a page whose script talks on one of its channels —
+`ctx.socket.send('x')` or `ctx.socket.on('x')` with the name written as a literal (a name built at run time is not seen,
+the platform's `dokie.*` channels belong to no endpoint). A page that SENDS on it is said to need it: left out, the
+page's sends are refused `channel_not_declared` in the target. It installs switched off; its card asks only to switch
+it on — no key. A channel the target already declares in an endpoint of its own is never declared twice: the package's
+endpoint is **not added**, the review says so under «Worth knowing» («… is not added: your endpoint «…» already declares
+…»), the pages talk on the target's endpoint, and a removal leaves that endpoint alone. A channel of the package's
+endpoint that the target's lacks is named in the same place — add it there, or the pages cannot send on it.
+
 ## 4. How an install merges into a project
 
 The install is two steps: an **analysis** that writes nothing (the package is checked, both projects are read, every
@@ -160,7 +169,8 @@ The tabs plugin's own keys (`orientation`, `side`, `navColumns`, phones) — [14
   extension's tab; Settings → Extensions lists the installations.
 - **The mark**: every node an extension placed is marked — its pages and their plugins, nodes of layouts and shared
   components, html fields, the page's header and footer items, global items, menu entries, its tab on your page and
-  the tab's content. ⛔ A COPY of a marked page or block is yours (a mark addressed to another node does not count).
+  the tab's content, its tabs of Settings (§6d) and their plugins. ⛔ A COPY of a marked page or block is yours (a mark
+  addressed to another node does not count).
 - Editing an installed object is a local change that **the next update replaces**. Put your own blocks in your own
   tab or next to the extension's blocks, never inside them; your block inside an extension's tab stays yours (an
   uninstall leaves the tab with it).
@@ -247,6 +257,22 @@ existing ones; overlaps of an item's identifier and of its plugins' ids are reso
 rewritten; access goes by role group names; each is marked. Update and uninstall go by the marks; your items are never
 touched. See also [37](37-header-actions-and-footer-popups.md).
 
+## 6d. Tabs of Settings are part of an extension
+
+An extension carries the tabs the author added to Settings ([40](40-settings-tabs.md)) — each with its component and the
+plugins the component places. The Settings page itself never travels (every project has its own): tabs are offered one
+by one under «Optional» (unticked by default); a ticked tab pulls in the role groups who see it and what its component
+uses. In the package a tab is an entry of `settings-tabs.json` in the payload, not part of a page.
+
+- **Install**: the tab goes to the target's Settings screen at the place it asks for (`position`); its plugins go under
+  the Settings node, under ids of their own where the target already uses an id. A tab whose id a tab of yours holds
+  (the two came from one template) goes beside yours under an id of its own — the review says so before the install.
+  A tab running scripts is listed under «Run its own scripts on pages» («in Settings of …»).
+- **Update** rewrites the extension's tab and leaves its place to you: a tab you moved stays where you put it.
+- **Uninstall** takes the tab away with the plugins only it placed; **Forget this extension** leaves the tab yours.
+- A **paid** extension's tabs are left out of the project's export and come back with its install; publishing an
+  environment keeps the tabs of an extension installed in the target only.
+
 ## 7. Over MCP
 
 Three READ-ONLY tools (an Author or a Developer of the project — by role group membership; offered while extensions
@@ -254,7 +280,7 @@ are switched on):
 
 | Tool | Answers |
 |---|---|
-| `nct_ui_extensions_list` | the installed extensions: version, source, state (installed, partial, failed, waiting to be installed again), objects by kind, missing or changed since the install, what it placed (`marked`: its pages, its blocks in your pages, its tabs, header/footer items, menu entries — counted on the first page; `null` when the project takes too long to read), price, what still needs setting up — in pages |
+| `nct_ui_extensions_list` | the installed extensions: version, source, state (installed, partial, failed, waiting to be installed again), objects by kind, missing or changed since the install, what it placed (`marked`: its pages, its blocks in your pages, its tabs, header/footer items, menu entries, its tabs of Settings — counted on the first page; `null` when the project takes too long to read), price, what still needs setting up — in pages |
 | `nct_ui_extensions_market_search` | the market as this project's rules offer it: name, description, category, tags, latest version, price, installs, installed here — in pages |
 | `nct_ui_extensions_preview_selection` | what an export of the given pages would carry: counts by kind, every object with its reason (`detail: full`), locked blocks of paid extensions (with the name of a paid extension's tab on that page), warnings, requirements, an estimate of the data it would carry (tables, rows and their size from the database's statistics; the package's own size is not guessed) — nothing is written; a project too large for the time budget is refused |
 

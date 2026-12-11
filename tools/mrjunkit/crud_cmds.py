@@ -5,12 +5,53 @@ A dynamic CRUD lives in dynamic-cruds.json. SQL methods reference a saved query
 convention). GROOVY methods reference a rule by ruleIdentifier."""
 
 import json
+import unicodedata
 
 from . import core
 from . import execaccess
 
 # The standard method set of a dynamic CRUD (FINDINGS + SPEC).
 STANDARD_METHODS = ["find", "findAll", "count", "get", "create", "update", "delete"]
+
+# A method's `description` (doc 11 §2 "Method level"): plain text, what the method does, takes and returns.
+DESCRIPTION_MAX = 2000
+
+# The descriptions the platform gives the standard methods when it makes them ("Create Default Methods",
+# nct_bl_createDefaultMethods) - word for word, so a scaffolded CRUD reads like a platform-made one
+# (tests/test_method_descriptions.py keeps them equal to doc 11).
+STANDARD_DESCRIPTIONS = {
+    "find": "Returns one page of the rows that match the filter, with the total count: content, totalElements, "
+            "totalPages and pageNumber. Calls findAll and count with the same filter.",
+    "findAll": "Returns the rows that match the filter, one page at a time: rowsInPage rows starting at page "
+               "pageNumber; without rowsInPage, every matching row.",
+    "count": "Returns how many rows match the filter, as total.",
+    "get": "Returns the row with the given id, or nothing when there is no such row.",
+    "create": "Inserts a new row with the given values and returns it as stored.",
+    "update": "Changes the row with the given id to the given values and returns it as stored.",
+    "delete": "Deletes the row with the given id and returns it as it was.",
+}
+
+
+def _is_java_whitespace(ch):
+    """Character.isWhitespace: the platform trims with String.strip(), which keeps the no-break spaces."""
+    if ch in "\u00a0\u2007\u202f":
+        return False
+    return ch in "\t\n\u000b\f\r\u001c\u001d\u001e\u001f" or unicodedata.category(ch) in ("Zs", "Zl", "Zp")
+
+
+def normalize_description(text):
+    """A description as the platform stores it: line ends -> \\n, control characters other than \\n and \\t
+    dropped, trimmed (String.strip); blank -> None (no description)."""
+    if text is None:
+        return None
+    unified = text.replace("\r\n", "\n").replace("\r", "\n")
+    kept = "".join(ch for ch in unified if ch in "\n\t" or not (ord(ch) < 32 or 127 <= ord(ch) < 160))
+    start, end = 0, len(kept)
+    while start < end and _is_java_whitespace(kept[start]):
+        start += 1
+    while end > start and _is_java_whitespace(kept[end - 1]):
+        end -= 1
+    return kept[start:end] or None
 
 
 def _find_crud(cruds, alias):
@@ -53,7 +94,7 @@ def _find_groovy_script(alias):
 
 
 def _method_skeleton(method_name, method_type, order, params, returns_array,
-                     query_identifier=None, rule_identifier=None, script=""):
+                     query_identifier=None, rule_identifier=None, script="", description=None):
     # A GROOVY method with a script MUST carry a ruleIdentifier or it is dead on arrival —
     # see cmd_crud_apply. `find` is the ONE exception: a blank ruleIdentifier there is the
     # auto-find sentinel the platform acts on, so leave it alone.
@@ -70,6 +111,7 @@ def _method_skeleton(method_name, method_type, order, params, returns_array,
         "queryIdentifier": query_identifier,
         "contextIdentifiers": None,
         "returnFields": None,
+        "description": description,
         "parameters": [
             {"parameterName": pn, "parameterType": pt, "parameterOrder": i}
             for i, (pn, pt) in enumerate(params)
@@ -176,7 +218,7 @@ def _scaffold_methods(project, crud, source):
     # find — GROOVY
     methods.append(_method_skeleton(
         "find", "GROOVY", -1, page_params, False,
-        script=_find_groovy_script(alias)))
+        script=_find_groovy_script(alias), description=STANDARD_DESCRIPTIONS["find"]))
     # findAll — SQL
     # Rule-safe paging: CAST the two paging params to integer. The platform's own emit is the untyped
     # `OFFSET (:pageNumber * :rowsInPage)`, which works from the UI table (pagination bound as typed ints)
@@ -187,32 +229,38 @@ def _scaffold_methods(project, crud, source):
         "findAll", "SQL", 0, page_params, True,
         query_identifier=make_query("findAll"),
         script="SELECT * FROM <table> WHERE 1=1 ORDER BY id "
-               "LIMIT :rowsInPage OFFSET (CAST(:pageNumber AS integer) * CAST(:rowsInPage AS integer))"))
+               "LIMIT :rowsInPage OFFSET (CAST(:pageNumber AS integer) * CAST(:rowsInPage AS integer))",
+        description=STANDARD_DESCRIPTIONS["findAll"]))
     # count — SQL
     methods.append(_method_skeleton(
         "count", "SQL", 1, [], False,
         query_identifier=make_query("count"),
-        script="SELECT COUNT(*) AS total FROM <table>"))
+        script="SELECT COUNT(*) AS total FROM <table>",
+        description=STANDARD_DESCRIPTIONS["count"]))
     # get — SQL
     methods.append(_method_skeleton(
         "get", "SQL", 2, id_params, False,
         query_identifier=make_query("get"),
-        script="SELECT * FROM <table> WHERE id = :id"))
+        script="SELECT * FROM <table> WHERE id = :id",
+        description=STANDARD_DESCRIPTIONS["get"]))
     # create — SQL
     methods.append(_method_skeleton(
         "create", "SQL", 3, [], False,
         query_identifier=make_query("create"),
-        script="INSERT INTO <table> (...) VALUES (...) RETURNING *"))
+        script="INSERT INTO <table> (...) VALUES (...) RETURNING *",
+        description=STANDARD_DESCRIPTIONS["create"]))
     # update — SQL
     methods.append(_method_skeleton(
         "update", "SQL", 4, id_params, False,
         query_identifier=make_query("update"),
-        script="UPDATE <table> SET ... WHERE id = :id RETURNING *"))
+        script="UPDATE <table> SET ... WHERE id = :id RETURNING *",
+        description=STANDARD_DESCRIPTIONS["update"]))
     # delete — SQL
     methods.append(_method_skeleton(
         "delete", "SQL", 5, id_params, False,
         query_identifier=make_query("delete"),
-        script="DELETE FROM <table> WHERE id = :id"))
+        script="DELETE FROM <table> WHERE id = :id",
+        description=STANDARD_DESCRIPTIONS["delete"]))
     crud["methods"] = methods
 
 
@@ -232,6 +280,10 @@ def cmd_crud_add_method(args):
 
     order = max((m.get("methodOrder", -1) for m in crud.get("methods", [])), default=-1) + 1
     script = core.read_value_arg(args.script) or ""
+    description = normalize_description(core.read_value_arg(getattr(args, "description", None)))
+    if description and len(description) > DESCRIPTION_MAX:
+        raise core.ToolError("a method description is at most %d characters (this one has %d)"
+                             % (DESCRIPTION_MAX, len(description)))
 
     query_id = None
     rule_id = None
@@ -242,7 +294,7 @@ def cmd_crud_add_method(args):
 
     method = _method_skeleton(
         args.name, mtype, order, [], bool(args.returns_array),
-        query_identifier=query_id, rule_identifier=rule_id, script=script)
+        query_identifier=query_id, rule_identifier=rule_id, script=script, description=description)
     crud.setdefault("methods", []).append(method)
     p.mark(core.F_CRUDS)
     p.save()
@@ -250,6 +302,9 @@ def cmd_crud_add_method(args):
              % (args.alias, args.name, mtype, order,
                 (" query=%s" % query_id) if query_id else
                 ((" rule=%s" % rule_id) if rule_id else "")))
+    if not description:
+        core.out("  NOTE: no --description - write what the method does, what it takes and what it returns "
+                 "(validate warns about a method without one)")
 
 
 def cmd_crud_apply(args):
@@ -461,3 +516,9 @@ def cmd_crud_list(args):
         core.out("%-30s %-30s source=%s schema=%s methods=%d"
                  % (c.get("alias"), c.get("name"), c.get("sourceIdentifier"),
                     c.get("sourceSchema"), len(c.get("methods", []) or [])))
+        for m in c.get("methods", []) or []:
+            if not isinstance(m, dict):
+                continue
+            text = normalize_description(m.get("description") if isinstance(m.get("description"), str) else None)
+            core.out("    %-26s %-6s %s" % (m.get("methodName"), m.get("methodType") or "",
+                                            text.split("\n", 1)[0] if text else "(no description)"))

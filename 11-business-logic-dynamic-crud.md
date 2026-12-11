@@ -177,8 +177,12 @@ export it is emitted **truncated** (no `id`/`creationTime`/
   "ruleIdentifier"|null, "queryIdentifier"|null, "contextIdentifiers"|null,
   "returnFields": {col:Type}|null,
   "parameters": [ {"parameterName","parameterType","parameterOrder"}, ... ],
-  "inheritAccess"|absent, "access"|absent }         // the method's own access — §Execution access
+  "inheritAccess"|absent, "access"|absent,          // the method's own access — §Execution access
+  "description"|absent }                            // what the method does — §2 "Method level"
 ```
+
+`description` is written by a platform that has method descriptions; an archive exported before carries none (or
+`null`), and absent means **no description** — it imports as it always did.
 
 `access` / `inheritAccess` are written only by a platform that has execution access, and only where an author set
 them; an archive exported before it carries neither, and absent means **signed-in users**
@@ -360,6 +364,7 @@ an empty one), but such a CRUD can do nothing. A working CRUD carries the standa
 | `parameters` | array | The method's parameter list (see below). For SQL — extracted from `:param` automatically. | yes⁵ | `[]` |
 | `inheritAccess` | Boolean\|null | Absent/null/`true` = the method runs with the CRUD's `access`; `false` = with its own `access` below ([§ Execution access](#execution-access--who-may-run-a-crud-and-its-methods)). | no | absent |
 | `access` | object\|null | The method's own access (same object as the CRUD's), read **only** when `inheritAccess` is `false`; `false` with no `access` = signed-in users. `mrjun.py crud method-access`. | no | absent |
+| `description` | String\|absent | **Write one for every method.** Plain text, 1-3 sentences for a developer: what the method does, what it takes, what it returns (e.g. *"Returns the open orders of a customer, newest first. Takes customerId. Each row has id, number, total and createdAt."*). At most **2000** characters; the platform trims it, stores line ends as `\n` and drops control characters; blank = none. Nothing in it is interpreted (it is shown as text). Shown in the Business Logic plugin (editor, methods list, Run dialog) and in the rule editor's hints; carried by exports and environment publishes. Standard methods: the texts in the table below. `mrjun.py crud add-method --description`. | no | absent |
 
 ³ In the UI model `returnsArray` defaults to `true`, but the canonical
 emitter sets it explicitly: for `findAll` → true, for all others → false.
@@ -371,6 +376,25 @@ Groovy method without a rule is not executable — it throws on the first call.*
 
 ⁵ Parameter order is critical: `parameterOrder` = position in the SQL / in the declaration. The executor unpacks
 a single-argument Map by parameter names.
+
+#### Standard descriptions — what the platform writes for the seven standard methods
+
+"Create Default Methods" (and `nct_bl_createDefaultMethods`) gives each method it makes this `description`, word for
+word; `mrjun.py crud add --scaffold-methods` writes the same. A method that already had a description of its own
+**keeps it** when the standard methods are made again — only a method without one gets the text below.
+
+| Method | `description` |
+|---|---|
+| `find` | Returns one page of the rows that match the filter, with the total count: content, totalElements, totalPages and pageNumber. Calls findAll and count with the same filter. |
+| `findAll` | Returns the rows that match the filter, one page at a time: rowsInPage rows starting at page pageNumber; without rowsInPage, every matching row. |
+| `count` | Returns how many rows match the filter, as total. |
+| `get` | Returns the row with the given id, or nothing when there is no such row. |
+| `create` | Inserts a new row with the given values and returns it as stored. |
+| `update` | Changes the row with the given id to the given values and returns it as stored. |
+| `delete` | Deletes the row with the given id and returns it as it was. |
+
+A custom method (`ac*`, a document method, anything you add) gets **your own** description — the same three
+questions: what it does, what it takes, what it returns.
 
 > **Searchable-dropdown methods (`ac*` pipeline) are NOT in this 7-method set.** A CRUD-backed *searchable*
 > dropdown/autocomplete (`settings.searchEnabled`) needs, per search field `X`, an extra SQL method
@@ -461,7 +485,9 @@ the UI exports. The order mirrors the UI's default-methods dialog.
 
 ### Step 2 — the six SQL methods (findAll/count/get/create/update/delete)
 
-The UI's default-methods dialog emits the canonical SQL from the columns and the PK. Rules:
+The UI's default-methods dialog emits the canonical SQL from the columns and the PK — and each method's standard
+`description` ([§ Standard descriptions](#standard-descriptions--what-the-platform-writes-for-the-seven-standard-methods)).
+Rules:
 
 - **PK** is determined from the table; if there is none, the first column is taken.
 - **create**: columns with a DB `DEFAULT` of the form `nextval`/`gen_random_uuid`/`uuid_generate` are **skipped** from the INSERT
@@ -601,7 +627,8 @@ and the **method** in `dynamic-cruds.json`:
 ### Step 3 — the Groovy `find` method (auto-paging wrapper)
 
 Add the seventh method (`methodOrder: -1`, `methodType:"GROOVY"`, `queryIdentifier:null`, `returnType:"Object"`,
-`returnsArray:false`). `parameters` — the same `rowsInPage`+`pageNumber` (+ filter columns, if any).
+`returnsArray:false`, the standard `description` of `find`). `parameters` — the same `rowsInPage`+`pageNumber` (+
+filter columns, if any).
 
 **Two variants, both common in real exports:**
 
@@ -1249,7 +1276,9 @@ export/import:
    (if set); per method: the hidden rule is re-created (for GROOVY with a non-empty ruleId) → `bl.addMethod` →
    per param `bl.addParameter` → `bl.setReturnFields`; per dtoField `bl.addDtoField`; per
    filterField `bl.addFilterField`. A CRUD's `access` travels in the `bl.create` map and a method's
-   `inheritAccess`/`access` in the `bl.addMethod` map; absent stays absent (= signed-in users).
+   `inheritAccess`/`access` in the `bl.addMethod` map; absent stays absent (= signed-in users). A method's
+   `description` travels in the `bl.addMethod` map too; one longer than 2000 characters is refused, and the import
+   then leaves that CRUD out (the bulk path imports CRUD by CRUD) — `validate` reports it as an ERROR.
 
 `bl` itself is always **administrators and authors only** — its execution access is fixed, not configurable, and
 `mrjun.py crud access bl` refuses ([§ Execution access](#execution-access--who-may-run-a-crud-and-its-methods)).

@@ -512,6 +512,22 @@ def api_exposure_missing_rules(rep):
     return missing
 
 
+def api_exposure_missing_listener_rules(rep):
+    """(slug, channel, rule identifier) of every WebSocket channel whose listener rule `rules[]` lacks (doc 32 §3.17)."""
+    value = rep.get("apiExposures")
+    if not isinstance(value, list):
+        return []
+    known = {r.get("identifier") for r in (rep.get("rules") or []) if isinstance(r, dict)}
+    missing = []
+    for e in value:
+        if not isinstance(e, dict) or e.get("kind") != "SOCKET":
+            continue
+        for channel in _as_list(e.get("channels")):
+            if isinstance(channel, dict) and _rule_name(channel) and _rule_name(channel) not in known:
+                missing.append((e.get("slug"), channel.get("name"), _rule_name(channel)))
+    return missing
+
+
 def api_exposure_rule_identifiers(rep):
     """Every rule a rule-call operation of `rep-objects.apiExposures` names — empty when the key is not a list."""
     value = rep.get("apiExposures")

@@ -297,7 +297,7 @@ the link must appear on the stand without a re-import, use the platform's own ed
   Settings» panel, which autosaves on open.
 
 **Over MCP.** First check whether the stand has the left-nav tools: does `nct_ui_list_left_nav_items` exist in the tool list?
-- **With them** (nct-ui change of 2026-11-11, once deployed): `nct_ui_list_left_nav_items` → note the section's `uuid` →
+- **With them** (a platform change of 2026-11-11, once deployed): `nct_ui_list_left_nav_items` → note the section's `uuid` →
   `nct_ui_save_left_nav_item` with `parent`, `name` {every locale}, `targetPage`, `icon`, `index`, and
   `accessConfig: {publicReadAccess: false, authenticatedUserAccess: false, roleGroups: {<group>: {view: true}}}` (copy a
   sibling's `seenBy`; without it the new entry is seen by everyone, like the editor's) → list again to verify. Move with

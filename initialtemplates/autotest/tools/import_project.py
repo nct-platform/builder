@@ -2,8 +2,8 @@
 tests the same data on every run.
 
 Why through the browser: the platform has neither an API nor a CLI for import. The only
-way in is Settings → Import/Export. So "reset before the run" is not a call but a short
-session of driving the page.
+way in is Settings → Project, its Import / Export part (a section of its own, "Import / Export",
+before 2026-12). So "reset before the run" is not a call but a short session of driving the page.
 
 ⛔ The import ERASES the tenant's data and restores it from the archive's dump. It runs
 only when asked for explicitly: `./start.sh reset`, or this script directly.
@@ -186,30 +186,36 @@ def main(path: str, rebuild_structure: bool = False, recreate_integration: bool 
             page.wait_for_timeout(1500)
             log("signed in")
 
-            # ⛔ The Import/Export page is visible only in AUTHOR mode, and that mode lives in
-            # the session, not in the profile: it has to be turned on again after every sign-in.
-            page.goto(CONFIG.url("settings"), wait_until="domcontentloaded")
+            # Settings is opened on the section by its NAME, never by a caption (captions follow the
+            # language): PROJECT holds Import / Export since 2026-12. A platform from before has no
+            # PROJECT and opens whatever it remembers — then the section of its own, "Import / Export",
+            # is clicked, as before; and before 2026-12-05 that section showed only in AUTHOR mode, which
+            # lives in the session, not in the profile.
+            settings = CONFIG.url("settings") + "?settingsSection=PROJECT"
+            page.goto(settings, wait_until="domcontentloaded")
             page.wait_for_timeout(3000)
-            if not page.get_by_text("Import / Export", exact=False).count():
-                log("turning on author mode")
-                # The page object knows how this toggle lies to a naive script (a menu that
-                # ignores synthetic clicks, hidden copies of every caption, a label that names
-                # the ACTION, not the state) — reuse it instead of a second copy of that logic.
-                try:
-                    Nav(page).set_author_mode(True)
-                except AssertionError as exc:
-                    print(f"✗ could not turn on author mode: {exc}")
-                    return 1
-                page.wait_for_timeout(2000)
-                page.goto(CONFIG.url("settings"), wait_until="domcontentloaded")
-                page.wait_for_timeout(3000)
+            if not page.locator("input[type='file']").count():
+                if not page.get_by_text("Import / Export", exact=False).count():
+                    log("turning on author mode")
+                    # The page object knows how this toggle lies to a naive script (a menu that
+                    # ignores synthetic clicks, hidden copies of every caption, a label that names
+                    # the ACTION, not the state) — reuse it instead of a second copy of that logic.
+                    try:
+                        Nav(page).set_author_mode(True)
+                    except AssertionError as exc:
+                        print(f"✗ could not turn on author mode: {exc}")
+                        return 1
+                    page.wait_for_timeout(2000)
+                    page.goto(settings, wait_until="domcontentloaded")
+                    page.wait_for_timeout(3000)
 
-            tab = page.get_by_text("Import / Export", exact=False)
-            if not tab.count():
-                print("✗ the Import / Export section is not available — author mode did not turn on")
-                return 1
-            tab.first.click()
-            page.wait_for_timeout(2000)
+                tab = page.get_by_text("Import / Export", exact=False)
+                if not tab.count():
+                    print("✗ Import / Export is not on the Settings page — the account holds neither the ADMIN nor "
+                          "the NCT_AUTHOR role (or author mode did not turn on, on an older platform)")
+                    return 1
+                tab.first.click()
+                page.wait_for_timeout(2000)
 
             # ⛔ The buttons on this page are not <button role=button> but links with the btn
             # class, so they are found by their visible text, not by role.

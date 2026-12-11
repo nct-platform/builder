@@ -117,15 +117,12 @@ acceptance run, and an autotest should not drive it. Knowing it exists is enough
 console", switch it OFF explicitly — otherwise the previous step leaks into this one and
 you report a permissions failure that is really a leftover toggle.
 
-⚠️ **It also hides half of Project Settings.** `Layout`, `Import / Export` and `Accesses`
-are gated on holding the ADMIN or NCT_AUTHOR **role**, which an author holds only while
-author mode is on. With it off the settings list is `Branding · Localization ·
-Integrations · Appearance · Developer`, and the missing three read exactly like a broken
-build. (`Developer` is NOT in that group — it is gated on role-group MEMBERSHIP, so it
-stays put whatever the toggle says.)
+Settings does not follow it (since 2026-12-05): an author sees `Project` (with its Import / Export
+part), `Layout` and `Accesses` by role, `Developer` by role-group membership, whatever the toggle says.
+A section missing there is a role the account lacks, not a toggle.
 
 ⛔ **A billed project has no Import for anyone but the platform's developer account.** Once
-billing has started on a project, the `Import / Export` section (and the top bar) shows
+billing has started on a project, the Import / Export part of `Project` (and the top bar) shows
 **Export only** — the Import button is not drawn, not merely disabled, and Retry on a failed
 import disappears with it — for every account except the developer account configured for
 the platform; a press that reaches the server anyway is refused. A free project, and every

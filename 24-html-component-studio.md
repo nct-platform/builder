@@ -240,11 +240,12 @@ This table is the whole surface — `ctx` has nothing else:
 | `ctx.user` | the signed-in reader `{id, email, firstName, lastName, name, roleGroups, roles}`, frozen; `null` for an anonymous visitor — and for every component whose scripts never mention `user` or `security` (the page only carries the reader to a component that reads it) — §9a |
 | `ctx.toast.success/info/warning/error(text[, title])` | the platform's toasts; the text is shown as text, never as markup |
 | **`ctx.service.*`** | the Groovy rule's `service`, as far as a browser can offer it — §3.3 |
+| **`ctx.socket.*`** | the project's live channels — `on(channel, fn)` / `off` / `send(channel, data, to)` / `state` / `available` — §3.4; `available` is `false` for a visitor, on-prem, or when the scripts never name `socket` |
 
 Page-global registry:
 
 ```js
-window.Dokie.__v        // runtime version marker — 3 since ctx.include, 4 since ctx.field, 5 since ctx.settings/ctx.catalog, 6 since ctx.t/ctx.locale/ctx.user/ctx.service; guard on it, see below
+window.Dokie.__v        // runtime version marker — 3 since ctx.include, 4 since ctx.field, 5 since ctx.settings/ctx.catalog, 6 since ctx.t/ctx.locale/ctx.user/ctx.service, 7 since ctx.socket; guard on it, see below
 window.Dokie.plugins    // identifier -> the ctx.api of the most recent instance of that component
 window.Dokie.libs       // lib name -> the loaded library, page-wide (first requester wins)
 window.Dokie.bus        // the cross-component event bus behind ctx.bus / ctx.emit / ctx.on
@@ -259,7 +260,7 @@ notice.
 aborts the whole author program, not just the new call. Compare against the feature you need: a runtime reporting
 `2` has the breadcrumb API (§7) but **no `ctx.include`**; `3` has `ctx.include` but **no `ctx.field`**; `4` has
 `ctx.field` but **no `ctx.settings` / `ctx.catalog`**; `5` has those but **no `ctx.t` / `ctx.locale` / `ctx.user` /
-`ctx.toast` / `ctx.service`**. The idiom
+`ctx.toast` / `ctx.service`**; `6` has those but **no `ctx.socket`**. The idiom
 the runtime itself documents:
 
 ```js
@@ -292,7 +293,7 @@ if ((window.Dokie.__v || 0) < 3) {          // old cached runtime: ctx.include m
 
 Also absent by construction, so do not plan around them: **no tenant / skin** on the mount payload (it carries
 `id, domId, activeDoc, docs, libs, scripts, contextData`, the reader's language with the component's texts already
-translated, the signed-in reader (when the scripts read it), and the page-path prefix — and `field` / `settings` on an Html Field and its
+translated, the signed-in reader (when the scripts read it), the socket ticket (when the scripts name `socket`), and the page-path prefix — and `field` / `settings` on an Html Field and its
 settings sections, [24e](24e-html-field-control.md));
 no DOM-query or event-delegation helper; no way to ask Wicket to re-render anything (the plugin's server-side
 refresh is not reachable from author JS); no `onMount`/`onDestroy` hooks other than
@@ -410,6 +411,42 @@ write is a store no rule could trust again), and everything that acts on OTHER p
 > within 80 years before and 20 after now.
 
 ---
+
+### 3.4 `ctx.socket` — live channels (the project's WebSocket)
+
+One WebSocket per PAGE, opened by the first `on`/`send` of any component (and by the header bell), closed when nothing
+needs it; it reconnects by itself and listens again. The page needs no key and no address: the server put a ticket of
+the signed-in reader into the payload — **only for a component whose scripts name `socket`**, and only for a signed-in
+reader (a visitor gets `ctx.socket.available === false`, and a send is `login_required`). The on-premises application
+serves no live channels: there `available` is false too, `on` listens to nothing and a send answers `unavailable` — check
+`ctx.socket.available` before offering a live feature.
+
+```js
+// listen — what is addressed to this reader (e-mail, role group, everyone) on the channel; ends with the component
+const off = ctx.socket.on('orders.changed', (data, message) => {
+  // message = {id, channel, data, from: {kind: 'user'|'rule'|'key'|'platform', email, name, key, rule}, sentAt}
+  reloadRow(data.id);
+});
+
+// send — ONLY on a channel the author DECLARED (Settings → Developer → API → WebSocket channels) for senders like
+// this reader; a Promise of the channel's listener rule's value (undefined where the channel relays)
+try {
+  const answer = await ctx.socket.send('chat.room-7', { text }, { users: [peerEmail] });   // or {roleGroups: [...]}, {everyone: true}
+} catch (e) {
+  // e.code: channel_not_declared | not_allowed | validation_failed (the rule's own words in e.message) |
+  //         rule_failed | rate_limited | too_large | unavailable | login_required | timeout | closed | bad_request
+  ctx.toast.error(e.message);
+}
+ctx.socket.state       // 'idle' | 'connecting' | 'open' | 'closed' | 'signed-out' | 'unavailable'
+```
+
+Rules the server enforces, so the script never has to: the sender is stamped by the server (`message.from`), never what
+the script says; recipients are inside the project; the socket that sent a message never gets it back (the sender's
+other tabs do); **live only** — a reader who is not on the page misses it, so load the data on mount and let a message
+only say "look now"; a message may very rarely arrive twice — `message.id` tells. A channel name is lower-case words
+joined by `.` or `-` (2–64 characters); `on` throws at once for a bad one. Listening is free on any channel; a rule
+sends with `service.socket.send` ([16](16-groovy-service-api.md) §2.20) on any channel, declared or not. The listeners
+of a component end with it (§6.3) — no `onCleanup` needed.
 
 ## 4 · Calling rules and business logic
 

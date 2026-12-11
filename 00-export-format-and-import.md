@@ -707,6 +707,7 @@ A Groovy method (real `find`):
   "returnsArray": false, "methodOrder": -1,
   "queryIdentifier": null, "ruleIdentifier": null, "contextIdentifiers": null,
   "parameters": [ {"parameterName":"rowsInPage",...}, {"parameterName":"pageNumber",...} ],
+  "description": "Returns one page of the rows that match the filter, with the total count: content, totalElements, totalPages and pageNumber. Calls findAll and count with the same filter.",
   "script": "def filter = param ?: [:]\ndef countResult = service.crud.equipment_event_types_cruid.count()\n... return [content: rows, totalElements: total, totalPages: ..., pageNumber: pageNumber]\n" }
 ```
 
@@ -725,6 +726,7 @@ A Groovy method (real `find`):
 | `parameters` | array | `{parameterName, parameterType, parameterOrder}` |
 | `inheritAccess` | boolean\|absent | Absent/null/`true` = runs with the CRUD's `access`; `false` = with the method's own `access` |
 | `access` | object\|absent | The method's own access, read **only** when `inheritAccess` is `false` (then absent = signed-in users). `mrjun.py crud method-access` |
+| `description` | string\|absent | What the method does, takes and returns: plain text, at most 2000 characters; absent/`null` = none (every archive made before descriptions). Write one for every method — [11](11-business-logic-dynamic-crud.md) §2 |
 
 **Execution access on import.** The three access keys are new: an archive exported before the platform had
 execution access carries none of them, and absent/`null` means **signed-in users** — so an old archive imports with
@@ -1053,7 +1055,7 @@ entry = «carries none»). The extensions themselves are [39](39-extensions.md).
 
 ## ⛔ The Export and Import dialogs — and why an automated import must SET them
 
-**One Export dialog and one Import dialog**, both opened from Settings → Import / Export and from the site toolbar's
+**One Export dialog and one Import dialog**, both opened from Settings → Project (its Import / Export part) and from the site toolbar's
 Export / Import. Both draw the same switches under four headings — **Content**, **Schedulers**, **Workflows**,
 **Integrations** — each heading with a switch of its own that ticks or unticks all of it ("2 of 4" beside it), and an
 **Everything** switch at the top. A part that needs another is drawn under it and can be ticked only while that one
@@ -1138,7 +1140,7 @@ A file that carries nothing the project can take is refused before the dialog op
 export, an import, a version tag or an environment job of the project is running (the message says which); the
 Export dialog likewise refuses to start while an import runs — an export and an import of one project never overlap.
 **While anything of the project runs that Export and Import wait for — an import, an export, a version tag, an
-environment job — neither button is drawn**, in Settings → Import / Export or on the site toolbar. Settings shows the
+environment job — neither button is drawn**, in Settings → Project or on the site toolbar. Settings shows the
 running job's progress card in their place (or a line saying what else runs); the toolbar shows a small ring with
 "Importing" / "Exporting" and the percentage — a click opens the same card in a dialog. A page reloaded meanwhile
 draws the same card: it is read from the job itself. The card lists the job's steps under the four headings, with
@@ -1359,7 +1361,7 @@ The **Business logic** part, at step 15 or step 17 above:
 7. Every CRUD with its whole graph in ONE call (an older `bl` gets the per-CRUD calls instead: `bl.create({alias,
    name[, access]})` — `access` only when the archive carries one; absent = signed-in users — `bl.setSource`,
    `bl.setLocalizationField`, `bl.addMethod({methodName, methodType, script, returnType, returnsArray, methodOrder,
-   ruleIdentifier, queryIdentifier, contextIdentifiers[, inheritAccess, access]})`, `bl.addParameter`,
+   ruleIdentifier, queryIdentifier, contextIdentifiers[, inheritAccess, access][, description]})`, `bl.addParameter`,
    `bl.setReturnFields`, `bl.addDtoField` / `bl.addFilterField`). Each CRUD is bound to a source of THIS project —
    the one its `sourceIdentifier` is re-linked to ([§Re-linking](#re-linking--when-one-part-arrives-without-the-other)),
    a RIMM-backed CRUD to the project's own RIMM source, else the project's INTERNAL source on its `sourceSchema` —
@@ -1720,7 +1722,7 @@ To build a dynamic project by hand (producing an exact `.mrjun` on output):
     in the file, an empty field in the panel, and both probes empty — the archive had simply never been imported.
 
 19. **⚠️ Every upload asks which parts the file replaces — and the answer decides whether your DB and CRUD work
-    lands at all.** Settings → Import/Export (or the site toolbar's Import) is the only route a hand-assembled
+    lands at all.** Settings → Project → Import / Export (or the site toolbar's Import) is the only route a hand-assembled
     `.mrjun` takes into the platform, and every upload opens the Import dialog first
     ([§The Export and Import dialogs](#-the-export-and-import-dialogs--and-why-an-automated-import-must-set-them)).
     Everything the file carries starts ticked, so an archive built on the baseline replaces its whole project by

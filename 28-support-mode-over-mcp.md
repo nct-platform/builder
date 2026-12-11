@@ -574,6 +574,8 @@ signed-in users.
 | `nct_bl_setMethodAccess` | `{methodId, inheritAccess, access}` — one method: `inheritAccess` true/omitted = its CRUD's (its own access is cleared); `false` = its own `access` (`null` = signed-in users). The one call that can put a method BACK to inheriting |
 | `nct_bl_addSqlMethod` / `nct_bl_addGroovyMethod` | accept `inheritAccess: false` + `access` to create a method with its own access (an `access` without `inheritAccess: false` is refused) |
 | `nct_bl_updateMethod` | accepts `inheritAccess` and `access`, but like every field there a `null` means **unchanged** — to go back to inheriting or to the default, use `nct_bl_setMethodAccess` |
+| `nct_bl_addSqlMethod` / `nct_bl_addGroovyMethod` / `nct_bl_updateMethod` — `description` | the method's description ([11](11-business-logic-dynamic-crud.md) §2): pass one with every method you add; on update omit it to keep the stored one, `""` clears it; over 2000 characters the tool refuses and changes nothing. `nct_bl_getMethod(s)` / `nct_bl_getDetails` return it |
+| `nct_bl_createDefaultMethods` | gives each method it makes the standard description ([11](11-business-logic-dynamic-crud.md) §"Standard descriptions"); a method that had its own keeps it |
 | `nct_crud_getAccess` | `{crudAlias}` — Java and dynamic CRUDs alike: the CRUD's access and, per method, whether it inherits and who it is open to, exactly as the executor's method door reads the registration. The only way to SEE a Java CRUD's `@CrudAccess` live |
 | `nct_bl_getDetails` / `nct_bl_getMethods` | return `access` / `inheritAccess` — read before you write (§2.3) |
 
@@ -823,47 +825,28 @@ and then check the things §6 says the report cannot see.
 
 ---
 
-### ⛔ Import/Export is hidden until the session is in AUTHOR MODE
+### Import / Export — in Settings → Project
 
-`Settings → Import/Export` is the only channel for everything MCP cannot reach (PDF and mail
-template text, project locales, seed rows in `project-db.dump`). It is also **missing from the
-Settings menu most of the time**, and its absence looks exactly like a missing privilege:
-
-```
-Settings · Branding · Template Management · General · Localization ·
-Integrations · Zombie Integrations · Appearance            <- what you normally see
-```
-
-versus
+`Settings → Project`, its **Import / Export** part, is the only channel for everything MCP cannot reach
+(PDF and mail template text, project locales, seed rows in `project-db.dump`). Settings opens on
+Project; `?settingsSection=PROJECT` opens it directly (`IMPORT_EXPORT`, its old name, too). An author's
+menu, by role — the same whatever «I am author» says (since 2026-12-05 the switch takes no Settings
+section away):
 
 ```
-Settings · Branding · Import/Export · Layout · Accesses · Template Management ·
-General · Localization · Integrations · Zombie Integrations · Appearance · Developer
+Settings · Project · Layout · Accesses · Localization · Integrations · Appearance · Developer · …
 ```
 
-The four that come and go — **Import/Export, Layout, Accesses, Developer** — are gated on
-**author mode**, a per-session toggle, not on a role group:
-
-> top bar → **Կայք / Site** dropdown → **«Ես հեղինակ եմ» / "I am the author"**
-
-Turn it on and the four items appear immediately; the page does not even reload. It is a
-*different* switch from **«Խմբագրել կայքը» / "Edit site"** in the same dropdown — edit mode
-gives you the page editor and the left-nav editor, and having it on does **not** bring
-Import/Export back.
-
-**Why this costs time.** The toggle resets — a fresh login, and seemingly an import, drop the
-session out of author mode. The next visit to Settings then shows the short menu, and the
-natural reading is "this account lost `PROJECT_EDIT`, I need to grant it a role group". On a
-project whose `Administrator` persona carries the platform `ADMIN` role, acting on that reading
-hands the author account privileges it must never have (see `24-role-matrix-and-admin-page-hardening`
-in a project's own case notes for how that plays out). **Flip author mode first; only then
-suspect roles.**
+Import / Export missing from Project means the account holds neither the ADMIN nor the NCT_AUTHOR role
+— or, for the Import button alone, a billed project (only the platform's developer account imports there). It is
+never a toggle: **check the
+account's role group before anything else**, and do not grant a privileged group to "bring it back".
 
 Do not confuse the three things the top bar offers:
 
 | Control | Where | What it gates |
 |---|---|---|
-| «Ես հեղինակ եմ» | Site dropdown | Import/Export, Layout, Accesses, Developer in Settings |
+| «Ես հեղինակ եմ» | Site dropdown | the author's TOOLS a page draws — quick links, the Environment list, plugin settings, the right panel; no Settings section |
 | «Խմբագրել կայքը» | Site dropdown | the page editor + the left-nav (kicker) editor — hover the sidebar → ≡ → «Edit left-nav»; adding a link live: [17 §On a running project](17-left-nav-quick-links.md#on-a-running-project--the-live-left-nav-editor) |
 | branch pill (`Արտադրական`…) | top bar, right | which branch the editors write to |
 

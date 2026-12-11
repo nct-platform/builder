@@ -48,12 +48,12 @@
 | | |
 |---|---|
 | Where it is configured | Settings → **Developer** → **API** (live; members of the **Author** or **Developer** role group, customer projects only — membership, not the "I am the author" switch) |
-| Base URL | `https://<platform-host>/public-api/v1` — the address the API tab shows: the platform's own host. Hand over that one, not a project's custom domain |
+| Base URL | `https://<platform-host>/public-api/v1/<organization>/<project>` — the address the API tab shows: the platform's own host and the project's own path, the same `/<organization>/<project>` its pages hang on. Hand over that one, not a project's custom domain. A key opens only its own project's address: at another project's, or at an address without the project, it is answered `401 invalid_api_key` |
 | What can be exposed | a **Process Table** node, a **CRUD Table** node, the project's **sign-in** (one Login endpoint, path `auth`), and **rule calls** — an endpoint grouping operations, each an HTTP method and path that runs ONE rule the author picked (§3.15). Not a CRUD tree, not a CRUD method, not a query — and never a rule by its name |
-| Credentials | `X-Api-Key: <key>` on every call — the calling APPLICATION. Plus `Authorization: Bearer <access token>` from the Login endpoint — the PERSON — on endpoints whose callers sign in. A key is marked for the **API**, for **AI assistants (MCP)**, or both — at least one; only the API mark lets it call `/public-api/v1` (§2) |
+| Credentials | `X-Api-Key: <key>` on every call — the calling APPLICATION. Plus `Authorization: Bearer <access token>` from the Login endpoint — the PERSON — on endpoints whose callers sign in. A key is marked for the **API**, for **AI assistants (MCP)**, or both — at least one; only the API mark lets it call the project's API (§2) |
 | Who a call acts as | the signed-in person; or, on an endpoint the author set to *Service account*, one named project member (§4). Never anonymous |
 | What a call runs | the table's OWN list, actions, forms and rules — or, on a rule call, the one rule its operation names — on the PUBLISHED branch, with the screen's checks — there is no API-only logic to write and none to bypass |
-| Descriptions for AI assistants | one text per operation (what it is for, when to choose it; ≤ 2000 characters), written live on a key marked **MCP** → *Operations*; stored ON the endpoint, so every key that opens it shares them; carried by export and import, and by an environment publish to a target that does not have the endpoint yet. **Nothing offers those operations to an assistant yet** (§11). You draft them (§3.16, §8) |
+| Descriptions for AI assistants | one text per operation (what it is for, when to choose it; ≤ 2000 characters), written live on a key marked **MCP** → *Operations*; stored ON the endpoint, so every key that opens it shares them; carried by export and import, and by an environment publish to a target that does not have the endpoint yet. They are what an assistant connected with a key marked **MCP** reads about each operation it is offered (§3.16). You draft them (§3.16, §8) |
 | In the `.mrjun` | endpoints: the optional `rep-objects.apiExposures` an export writes (their descriptions for AI assistants included) — **leave it out when you author**; keys, key marks, bindings, sessions: never |
 | Offline gate | `validate` REFUSES an `apiExposures` key that is `[]` or a list (§6) — `mrjun.py api-exposures drop` removes it. It cannot see keys, bindings, or whether an endpoint will answer — nothing offline can |
 
@@ -96,6 +96,7 @@ Then translate each inbound sentence into **what is exposed** and **what you mus
 | "the partner's system asks us for a price / a quote", "calculate the fee for …", "return the stock of …" | **Rule call** | an operation `GET /<slug>/<path>?<param>=…` — or `POST` with a body when the input is a document | an EXECUTION rule that reads its inputs and RETURNS the answer as data (§3.15) |
 | "check whether the customer is eligible", "may this order be placed?" | **Rule call** | an operation answering `true` / `false` | a PREDICATE rule (§3.15) |
 | "pre-check the application before it is sent" | **Rule call** with a form body (its `/validate` checks the form alone) — or the dry run of the action that will submit it (§2) | `POST /<slug>/<path>` | a VALIDATION rule, or a form whose validators do it (§3.15) |
+| "the partner's system hears at once when an order changes", "push the new status to the dashboard live", "a chat between the operators", "the screen updates when someone else edits", "tell the courier app the moment a job is assigned" | **WebSocket channels** (live, no polling) | channels — a page listens/sends with `ctx.socket`, a rule sends with `service.socket.send`, a system connects with a key marked **WebSocket** | the rule that sends at the moment it happens (`service.socket.send`, [16](16-groovy-service-api.md) §2.20), the page script that listens ([24](24-html-component-studio.md) §ctx.socket), and the channel rows of the handover (§3.17, §8) |
 | "let ChatGPT / Claude / our assistant look up …", "an AI agent files the request", "staff ask the copilot to approve" | **the same exposure** the sentence would need for any other caller (a table, its actions, a rule call) — an assistant is one more caller, not a new kind of endpoint — through a key marked **MCP** | only the operations the assistant should have | the same API-friendly build (§3), **and** a drafted description per operation (§3.16, §8); the plan says how the assistant connects (§3.16) and that endpoints it uses should act as a service account (§4) |
 
 **Sentences that look like this and are not — say so in the plan rather than building around them:**
@@ -125,14 +126,14 @@ is an AI assistant. A row left out is an endpoint nobody creates.
 ```
 API key (the calling application)            one per calling system; bound to the endpoints it may call;
   │                                          marked for the API, for AI assistants (MCP), or both — at least one
-  └─ endpoint  /public-api/v1/<slug>          one exposed table, addressed by the table node's uniqueIdentifier
+  └─ endpoint  <base URL>/<slug>              one exposed table, addressed by the table node's uniqueIdentifier
        ├─ operations switched on              List · Get one
        ├─ actions switched on, one by one     each with an optional PINNED form out of its form group
        ├─ callers                             signed-in users (default) | a named service account
        ├─ item access (records tables only)   how one row is proven to be the caller's (§3.7)
        └─ descriptions for AI assistants      one text per operation: what it is for (§3.16) — shared by every key
-Login endpoint  /public-api/v1/auth           one per project; sessions are bound to the key they came through
-Rule-call endpoint /public-api/v1/<slug>     no table: a group of operations
+Login endpoint  <base URL>/auth               one per project; sessions are bound to the key they came through
+Rule-call endpoint <base URL>/<slug>         no table: a group of operations
   ├─ operation  <METHOD> /<slug>[/<path>]    one rule (execution | predicate | validation) + its declared inputs
   ├─ callers                                 signed-in users (default) | a named service account
   ├─ open to role groups (optional)          empty: everyone the callers admit | only members of these (+ admins)
@@ -144,7 +145,7 @@ table — never a single operation; an endpoint can have any number of keys. Two
 different things get different keys bound to different endpoints.
 
 **What a key is for.** Every key carries two marks, **API** and **MCP**; at least one stays ticked (a key made before
-the marks existed is API only). The **API** mark is what lets the key call `/public-api/v1`: take it off and every
+the marks existed is API only). The **API** mark is what lets the key call the project's API: take it off and every
 call presenting the key answers `401 invalid_api_key` — the key, its bindings and its sessions are kept (sessions are
 paused, not ended), and ticking it again resumes them. The **MCP** mark says the key is meant for an AI assistant:
 it makes the key's operations describable (§3.16) and lets an assistant connect with it (§3.16, *How an assistant
@@ -171,7 +172,7 @@ Four properties decide most of what you will be asked about:
   form's validators, warnings, and the action's before-complete rule — in the screen's order, which differs by
   action origin (§3.11).
 - **The generated reference is the contract.** Each endpoint's reference in the API tab and
-  `GET /public-api/v1/openapi.json` (OpenAPI 3.0.3) are generated from the live definition, the published table
+  `GET <base URL>/openapi.json` (OpenAPI 3.0.3) are generated from the live definition, the published table
   and its published forms. Hand those to the integrator; do not re-type field lists into a document that goes
   stale on the next form edit. `openapi.json` describes exactly what the presented KEY may call — the endpoints
   switched on and bound to it — so each integrator fetches it with their own key (§8). It describes each form as
@@ -643,6 +644,33 @@ submit is one an assistant cannot submit either, and the same checks answer both
 
 ---
 
+### 3.17 Live channels — the project's WebSocket
+
+A **WebSocket channels** endpoint declares named channels (`orders.changed`, `chat.room-7`: lower-case words joined
+by `.` or `-`, 2–64 characters; `dokie.*` is the platform's). Three kinds of party use them, and the build differs per
+kind:
+
+| Party | Sends | Receives | What you build offline |
+|---|---|---|---|
+| a page (HTML block, Html Field) of a signed-in member | `await ctx.socket.send('chat.room-7', {text}, {users: [...]})` — only on a DECLARED channel whose senders include the member | `ctx.socket.on('orders.changed', (data, message) => …)` — what is addressed to the member (e-mail, role group, everyone) on the channels it listens on | the script ([24](24-html-component-studio.md) §ctx.socket); the page needs no key and no address |
+| a rule (EXECUTION rule, CRUD Groovy method) | `service.socket.send('orders.changed', [id: o.id], [roleGroups: ['Sales']])` — any channel name, declared or not | — | the send at the moment the thing happens ([16](16-groovy-service-api.md) §2.20) |
+| an outside system with a key marked **WebSocket** | on the channels of the endpoints its key is bound to | what is addressed to its key BY NAME (`to: [keys: ['ERP sync']]`), and — signed in through Login — to its user | nothing offline: the key and the binding are made on the screen (§8) |
+
+Rules of the road, all enforced by the server: **live only** — nobody connected and listening, nothing delivered,
+nothing kept (store what must not be missed in a table and let the channel only say "look"); recipients are always
+inside the project; the server stamps who sent (`message.from.kind` = user / rule / key / platform); the socket that
+sent a message never gets it back; a message may very rarely arrive twice — its `message.id` tells. A channel MAY name a
+**listener rule** (an EXECUTION rule): a message a page or a key sends on it then runs the rule as its sender — with
+`attrs.channel`, `attrs.data`, `attrs.to`, `attrs.from` — instead of being relayed; the rule forwards with
+`service.socket.send` and RETURNS the sender's answer (`await ctx.socket.send(...)` resolves with it); a rule that
+throws refuses the message in its own words (`error.code` `validation_failed`). Its `attrs` are JSON values, which
+`service.socket.send` takes as they stand (`[users: [attrs.from.email]]`); compare them with `.asText()`. Without a rule a message is relayed
+to the recipients it names (`to` is then required). The header bell already listens on `dokie.notifications` —
+`service.notification.push` needs nothing more.
+
+`apiExposures` stays OUT of the build (§6): the channels are a row of the handover table (§8), drafted by you,
+created on the screen by the author (Settings → Developer → API → Add endpoint → *WebSocket channels*).
+
 ## 4 · Who a call acts as — a signed-in person, or a service account
 
 An API key identifies the APPLICATION. It is never a user: nothing a key does acts as "the key". So every
@@ -652,7 +680,7 @@ endpoint.
 **Signed-in users (the default).** The calling app signs a project user in through the **Login endpoint**:
 
 ```
-POST /public-api/v1/auth/login     {"username": "<user email>", "password": "<password>"}
+POST <base URL>/auth/login     {"username": "<user email>", "password": "<password>"}
 → 200 {"accessToken": "<access-token>", "tokenType": "Bearer", "expiresIn": 900,
        "refreshToken": "<refresh-token>", "refreshExpiresIn": 2592000,
        "user": {"email": "…", "firstName": "…", "lastName": "…"}}
@@ -765,6 +793,8 @@ Two answers worth recognising, because they look like bugs and are not:
 
 - **`404 endpoint_not_found` for an endpoint that exists** — it is switched off, its table is not on the
   published branch, or the presented key is not bound to it. A key sees only its own endpoints.
+- **`401 invalid_api_key` from a key that works elsewhere** — the call went to another project's address, or to an
+  address without the project (`…/public-api/v1/<slug>/…`); the message names the key's own base URL.
 - **`409 action_not_available` on a start action** — the workflow behind it is not deployed.
 - **`404 endpoint_not_found` on a rule call that worked yesterday** — the rule its operation names was deleted or
   re-created under another identifier (the endpoint's page shows *Broken*).
@@ -846,6 +876,7 @@ wrong-typed field (numbers and booleans are read as their text). `mrjun.py api-e
 | **import of an archive without the list** (every build you author) | untouched | untouched | untouched |
 | **re-import of a live export into the same project**, a **version-tag revert** | reconciled to the archive's list (§6); the import summary names every endpoint it deleted, and those that had keys bound | kept on endpoints that survive; gone with the ones deleted | unaffected unless the Login endpoint is deleted (below) |
 | **a new environment** (created from an export) | arrive with the export | none — each arrives with **no key** and answers `404` until one is bound | none |
+| **an extension install** (doc 39) | offered with the pages, unticked; a WebSocket channels endpoint is offered with a page that talks on one of its channels and said to be needed when the page SENDS on it; installed switched off. A channel the target already declares: the package's endpoint is not added (the review says so) and the pages use the target's | never — no key travels; a channels endpoint needs none | never |
 | **environment publish** | carried — an endpoint NEW to the target arrives with its descriptions for AI assistants; one the target already has keeps the descriptions it holds (a publish writes none over them, and a copy that differs only in descriptions carries nothing) — except that a text goes with its operation when the published definition no longer has that operation (an action deleted, a rule-call operation re-created under a new id), and an operation the publish adds arrives with no text — as ONE list applied in one step; a refused list names the endpoint; removing an endpoint that has keys in the target is left unticked by default | never — new endpoints arrive with no key, existing ones keep theirs, and the publish review warns about both, about calls that would start acting as somebody else, and about calls that would stop answering — an endpoint with keys bound in the target whose path changes, that is switched off, or that loses an operation or an action | never |
 | **a key is revoked** | keep the binding — the key shows *Revoked*, and an endpoint whose every bound key is revoked or expired shows *No live key*; calls with it answer `401 invalid_api_key`. A revoked key is history: it is neither edited nor reissued (`409 key_revoked`) | — | every session opened through it ends |
 | **a key is edited** (renamed; API / MCP marks changed) | — | the same key string; bindings kept. With the API mark off, every call presenting it answers `401 invalid_api_key` | sessions opened through it are refused, not ended; ticking the API mark again resumes them |
@@ -873,6 +904,7 @@ caller.
 | `open-requests` | Requests · `/requests` | list, get one | `new-request` (start form *Request*), `withdraw` (direct) | signed-in users | — |
 | `suppliers` | Suppliers · `/master/suppliers` | list, get one | `create` (form *Supplier*) | service account in group `API Integration` | rows the list returns, id filter `id` |
 | `<rule-call slug>` | — (rule call) | `GET /<path>?<param>=…` → rule *<rule name>* (answers `<shape of result>`); `POST /<path>` context data → predicate *<rule name>* | — | signed-in users, open to role group `<group>` | — |
+| `<channels slug>` (WebSocket channels) | — | channels: `orders.changed` (who may send from a page: no page — rules only), `chat.room-7` (every signed-in member; relayed), `orders.place` (members of `Sales`; listener rule *<rule name>* answers `{order}`) | — | pages of signed-in members; keys marked WebSocket bound to it may send; a key's message to a listener rule acts as its session's user (or the service account) | — |
 | Login | — | — | — | for the endpoints above whose callers sign in; refresh token 30 days, session 90 days | — |
 
 **2. The handover note** — copy this shape:
@@ -880,8 +912,9 @@ caller.
 > This project offers a REST API for `<the calling system>`. API keys never travel with the project file, so
 > before anything can call it, open **Settings → Developer → API** (you need to be in the Author or Developer
 > role group) and:
-> 1. **Create a key** for each calling system and tick what it is for: **API**, **MCP** (an AI assistant), or
->    both — at least one. It is shown ONCE — copy it straight into that system's secret store.
+> 1. **Create a key** for each calling system and tick what it is for: **API**, **MCP** (an AI assistant),
+>    **WebSocket** (live channels), or several — at least one. It is shown ONCE — copy it straight into that
+>    system's secret store. (Pages use the channels without any key.)
 > 2. **Add the endpoints** in the table above (if this project was imported from an export of a live project,
 >    check the ones that arrived instead — they arrive with no key). Turn on exactly the operations and actions
 >    listed. For a **Rule call** endpoint, add each operation: its method and path, the rule, its body and its
@@ -902,6 +935,13 @@ caller.
 >    assistant, copy the configuration shown when the key was created — *remote (HTTP)* for Claude Code or Cursor,
 >    *npx (stdio)* for Claude Desktop — into its MCP settings; it points at `<base URL>/mcp`. The configuration is
 >    shown once: to see it again, **Edit** → *Reissue the key*.
+>
+> 7. For **WebSocket channels**: add the endpoint (*WebSocket channels*) with the channels in the table — the name,
+>    who may send from a page, the listener rule where the table names one — and switch it on. Pages and rules use
+>    it at once; a system's key marked **WebSocket** connects to `wss://<host>/public-api/v1/<realm>/<client>/ws` with
+>    the key in `X-Api-Key` (the key's page shows the address and a first command) and may send once the key is
+>    bound to this endpoint. To act as a user it signs in through **Login** (a key with the API on) and connects with
+>    `Authorization: Bearer <access token>`.
 >
 > Until a key is bound, every call to an endpoint answers 404. Each endpoint shows its state in the list —
 > *Live*, *No key*, *No live key*, *Broken*, *Disabled* — and *Broken* opens the reason. A key you need to replace
@@ -927,7 +967,7 @@ is `API_KEY` in `test/.env`, written there by the project's owner ([30](30-live-
 never a literal in a test, never asked for in a chat (a **reissued** key is a new string: the owner updates `API_KEY`):
 
 ```bash
-BASE='https://<platform-host>/public-api/v1'
+BASE='https://<platform-host>/public-api/v1/<organization>/<project>'   # the base URL the API tab shows
 API_KEY='<the key, as shown once when it was created>'
 H_KEY="X-Api-Key: $API_KEY"
 H_JSON='Content-Type: application/json'
@@ -985,6 +1025,7 @@ And the refusals, which prove the guards are on — each one is a scenario of it
 | a rule call by a user outside the role groups the endpoint is open to | `403 forbidden` |
 | a rule call whose rule throws its own words | `422 validation_failed`, the rule's words |
 | a call with a key whose **API** mark was taken off | `401 invalid_api_key` — its signed-in sessions are refused too, and work again once the mark is back |
+| the same call with the key at ANOTHER project's base URL (another `<project>` in the path) | `401 invalid_api_key`, the message naming the key's own base URL |
 | a call with a **reissued** key's previous string | `401 invalid_api_key`; the new string answers wherever the old one did (other servers learn of the moved bindings within half a minute — a `404` there right after a reissue is that window) |
 
 ⛔ **The edge in front of the platform may refuse some HTTP clients before the API sees them.** Cloudflare's
@@ -1079,6 +1120,7 @@ HTTP client; never imitate a browser. If a legitimate client is still challenged
 - [ ] every rule a rule-call operation runs reads only declared parameters or the body its operation takes, answers plain data (or true/false, or validation messages), refuses in words a caller can act on, writes nothing on a `GET`, and checks for itself whatever a page would have gated
 - [ ] the handover note and the endpoint table are in the delivery, and `test-scenarios.md` has one call per operation plus the refusals
 - [ ] when the PRD names an AI assistant as a caller: the handover has a description draft per operation the assistant should use (§3.16), names the keys to mark **MCP**, and the plan says how an assistant connects (§3.16) and which endpoints it can use without a signed-in person (§11)
+- [ ] when the PRD asks for anything LIVE (§3.17): every channel is a row of the handover's WebSocket channels endpoint (name, who may send from a page, listener rule), every rule that announces a change calls `service.socket.send` at that moment (EXECUTION rules / CRUD Groovy methods only), every page that listens names its channels with `ctx.socket.on`, what must not be missed is ALSO stored (live only), and `validate` reports no `service.socket` finding
 
 ---
 
@@ -1086,5 +1128,5 @@ HTTP client; never imitate a browser. If a legitimate client is still challenged
 filter expression) · [04](04-crud-table-plugin.md) (records tables, the fetch rule, actions) ·
 [06](06-form-groups-and-mapping.md) (routing) · [25](25-form-settings-validation-and-events.md) (validation) ·
 [27](27-event-driven-process-start.md) §2.0 (who opens the case) · [16](16-groovy-service-api.md) §2.2 (the other
-direction) · [28](28-support-mode-over-mcp.md) §5 (what has a live channel) ·
+direction), §2.20 (`service.socket`) · [24](24-html-component-studio.md) (`ctx.socket`) · [28](28-support-mode-over-mcp.md) §5 (what has a live channel) ·
 [00](00-export-format-and-import.md) §6 (`apiExposures` in `rep-objects.json`)
