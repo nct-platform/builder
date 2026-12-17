@@ -44,7 +44,7 @@ offers, in your chosen order:
 
 ```
 ["en_US"]                      a single-language project
-["en_US","de_DE"]              two languages
+["en_US","fr_FR"]              two languages
 ["en_US","ru_RU","hy_AM"]      three; the first is the fallback when defaultLocale is unset
 ```
 
@@ -61,9 +61,14 @@ offers, in your chosen order:
   `default_locale()` = `tenant.json.defaultLocale` when set-and-valid, else `locales[0]`
   (`tools/mrjunkit/core.py`). If you don't set it, consumers fall back to `locales[0]` — so **put your authoritative
   language FIRST in `locales` AND set `defaultLocale` to it** (belt and braces).
-- Global supported-locale seed for the UI framework: the platform registers
-  `en_US, ru_RU, hy_AM` with default `hy_AM`. This is the
-  framework default, distinct from the per-project `tenant.json.locales`.
+- **Which languages there are to choose from:** `en_US`, `ru_RU`, `hy_AM`, `fr_FR`, `fa_IR` (Persian — read from right
+  to left, see §(vi)). Use exactly these keys. ⛔ The import takes any key and nothing warns, but a language the
+  installation does not have is offered to nobody — and an installation from before 2026-12 then answers 500 wherever it
+  reads the project, the organization's whole projects console included. `fr_FR` and `fa_IR` are as new as that: before
+  you deliver a project with one of them, the installation it goes to must list it in Settings → Localization. A PRD that
+  asks for a language outside this list is a question for the user, not a key to invent.
+- The screens' own texts (L1) need nothing from you in any of them: a language a project has just chosen gets them all
+  from the machine translator by itself, within about a minute.
 
 **Builder rule:** decide `locales` in **Phase 0** ([19](19-build-decision-procedure.md)); it is a
 high-blast-radius parameter — every `localizedNames`/`localizedButtonNames`/nav `localizedMap`/enum `displayName`/
@@ -454,9 +459,10 @@ empty in the panel and as the default language's text on the form.
 
 **The session locale is the render locale.** Everything below reads the session locale.
 
-- **Session locale resolution** — order `?lng=` param → `?lang=` param → `lang` cookie →
-  the framework default. **Language selector** in the header (list = the project locales;
-  on click it sets the session locale and saves the `lang` cookie).
+- **Session locale resolution** — order `?lng=` param → `?lang=` param → the language picked for THIS project in this
+  browser → the one this person picked for it in another browser → the project's default language. **Language selector**
+  in the header, and in the corner of the sign-in, registration and new-password pages (list = the project locales). A
+  language is picked per project, like the theme: picking one in a project leaves every other project as it was.
 - **Render consumers** (CRUD table, CRUD tree, process table, List form control) read
   `row["localize"][field][locale]`, nested fallback, then the raw field. (Enum projection takes priority over value
   localization in table columns — [04](04-crud-table-plugin.md).)
@@ -488,6 +494,31 @@ empty in the panel and as the default language's text on the form.
   a mail template has no `multiLanguage`/localized field —
   [15](15-pdf-and-mail.md) §3.3. The mail's locale is set from params → project default locale; CMS
   localized-map mail text is routed to the localization microservice (cache-first, else translated on demand).
+
+### A language read from right to left (`fa_IR`)
+
+The page turns by itself: it is laid out from right to left, and every stylesheet is served as its mirror image — the
+platform's, the project's global CSS files ([29](29-global-resources.md)), the CSS pane of a studio component and of a
+chart. **Write CSS once, as for a left-to-right page, with plain `left` / `right`.** No second set of rules, no
+`direction: rtl` of your own. Pages in the other languages stay exactly as they are.
+
+What the mirror cannot see, and what to write from the start when the project has such a language:
+
+| You wrote | Its reader gets | Write |
+|---|---|---|
+| `style="margin-left:8px"`, or a `<style>` inside the html | the space on the wrong side — only stylesheets are mirrored | a class in the CSS pane; in an attribute `margin-inline-start`, `inset-inline-end`, `text-align:start` |
+| an arrow as a character: `→`, `‹`, `»` | it still points right | an icon that has an opposite (`fa-arrow-right`, `fa-angle-left`) — those two change places |
+| a phone, an IBAN, a code, a formula in the middle of a sentence | its pieces in the opposite order: `+374 10 …` ends with the plus | `<bdi>…</bdi>` around it, or `dir="ltr"` on its element |
+| `el.style.left = x + 'px'`, `scrollLeft`, "next" on the right arrow key | `left` stays a distance from the left edge while the mirrored rule set `right`; `scrollLeft` is 0 at the RIGHT end and negative before it | branch on `document.documentElement.dir === 'rtl'`; clear the other side (`right: 'auto'`) |
+| an element hidden at `left: -9999px` | the page scrolls sideways for 9 999 px | `inset-inline-start: -9999px` |
+| a library that draws by coordinates (a chart, a map, a diagram, an editor) | its script and the mirrored page disagree | the library's own switch (`rtl: true`, `direction: 'rtl'`), or `dir="ltr"` on its container |
+
+- A rule that must not turn says so: `/* rtl:ignore */`, alone in a comment right before the rule, or inside one
+  declaration after its value. A rule whose selector names a direction (`[dir="rtl"] .x`) is left as written.
+- Numbers keep ordinary digits and dates the Gregorian calendar.
+- A PDF template is laid out by hand: one for this language ([15](15-pdf-and-mail.md)), its texts aligned to the right.
+- Accept it live, at one wide and one phone width: the page is the mirror image of the same page in another language, and
+  it does not scroll sideways.
 
 ---
 
@@ -559,6 +590,8 @@ and [19 Phase 14](19-build-decision-procedure.md) gates):
 - [ ] Dynamic CRUD `localizationField` matches the sibling style (whichever of `localized` / `localize` the
       project's other CRUDs use) and the jsonb column exists in `project-db.dump`.
 - [ ] Any hand-seeded `localize`/`localized` jsonb data covers every locale (nothing gets translated on import).
+- [ ] With `fa_IR` among the locales: no `left`/`right` in a `style="…"` attribute or a `<style>` inside html, no arrow
+      typed as a character, phones and codes inside sentences isolated (§vi "A language read from right to left").
 - [ ] ⛔ **Charts:** on a 2+-locale project, no user-facing wording is typed into a `chart.js.plugin`'s JS/HTML
       (there is no per-locale slot — it would show one language to everyone). Headings live on an
       `nct.label.plugin`, labels arrive from the replacement query, or the visual is an HTML Studio component

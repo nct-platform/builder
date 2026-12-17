@@ -1147,6 +1147,11 @@ field. ⛔ **It lives under `row.localize`, never under the DB column name.** Wh
 canonical wire key `localize` on every read — a hand-rolled `row.<yourColumnName>` yields `undefined` and silently
 falls through to the untranslated value.
 
+**A reader of Persian (`fa_IR`) gets the component from right to left.** Its CSS pane is mirrored like every other
+stylesheet, so write it once, for left-to-right; what the mirror cannot see — `style="…"`, arrows typed as characters,
+coordinates and `scrollLeft` in your script, a library that draws — is listed in [20](20-localization.md) §(vi). In a
+script the direction is `document.documentElement.dir === 'rtl'`, never a list of languages.
+
 **The rules your component calls** answer in the reader's language too: a rule called with `ctx.callRule` /
 `ctx.service.rule` runs in the reader's session locale (`service.global.locale.getKey()`) — exactly as a form's rules
 do, and the same as `ctx.locale` whenever the project offers the reader's language — and there
